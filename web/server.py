@@ -31,11 +31,11 @@ SRC_DIR = ROOT / "src"
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
-from rl01.env import ACTION_SCALE, DECIMATION, DEFAULT_Q, KD, KP, TORQUE_LIMIT  # noqa: E402
-from rl01 import env as env_contract  # noqa: E402
-from rl01.play import load_policy  # noqa: E402
-from rl01.sim import LEGS, SCENE  # noqa: E402
-from rl01.web_d1_max import DEFAULT_CHECKPOINT as DEFAULT_D1_CHECKPOINT, D1Preview  # noqa: E402
+from rl01.go2_02_env import ACTION_SCALE, DECIMATION, DEFAULT_Q, KD, KP, TORQUE_LIMIT  # noqa: E402
+from rl01 import go2_02_env as env_contract  # noqa: E402
+from rl01.go2_05_play import load_policy  # noqa: E402
+from rl01.base_00_sim import LEGS, SCENE  # noqa: E402
+from rl01.d1_05_web_preview import DEFAULT_CHECKPOINT as DEFAULT_D1_CHECKPOINT, D1Preview  # noqa: E402
 
 JOINT_NAMES = [
     f"{leg}_{part}_joint"
@@ -801,7 +801,6 @@ async def handle_ws(ws: ServerConnection, engine: SimEngine):
 async def sim_broadcast_loop(engine: SimEngine):
     tick_dt = engine.dt
     next_tick = time.perf_counter()
-    frame = 0
     while True:
         now = time.perf_counter()
         if now < next_tick:
@@ -809,9 +808,8 @@ async def sim_broadcast_loop(engine: SimEngine):
         next_tick = max(time.perf_counter(), next_tick + tick_dt / engine.speed_mult)
 
         engine.step_once()
-        frame += 1
-        # 以 ~25-33 Hz 推送遥测（每次控制步 50 Hz，隔帧或每帧推，单机本地极快）
-        if CLIENTS and frame % 2 == 0:
+        # 50 Hz 全帧推送，配合前端 rAF 位姿插值消除高速移动跳帧感
+        if CLIENTS:
             pkt = json.dumps({"type": "state", **engine.build_telemetry()})
             await asyncio.gather(*(c.send(pkt) for c in list(CLIENTS)), return_exceptions=True)
 

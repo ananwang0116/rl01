@@ -1,5 +1,5 @@
 import numpy as np, torch
-from rl01.play import load_policy, make_env, set_cmd, policy_action
+from rl01.go2_05_play import load_policy, make_env, set_cmd, policy_action
 ac, ck = load_policy("runs/go2_vel2_v5/model_400.pt")
 print("v5 第 400 步，64 环境 × 600 步（12 秒）；抖动 = 相邻两步动作的最大关节变化 |Δa|；角速度单位 rad/s")
 print(f"{'指令':>5}{'推力':>6}{'|Δa|中位':>9}{'|Δa|99.9%':>10}{'|Δa|>3 占比':>12}{'俯仰角速度99.9%':>16}{'横滚角速度99.9%':>16}{'大抖动里推力后0.2s内占比':>24}")

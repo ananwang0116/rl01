@@ -1,0 +1,91 @@
+{
+  "checkpoint": "runs/d1_omni_v12_s3/model_500.pt",
+  "speed_mps": 3.5,
+  "yaw_commands": [
+    0.0,
+    0.26,
+    -0.26,
+    0.0,
+    0.26,
+    -0.26
+  ],
+  "seed": 2406,
+  "preview_untrained_speed": false,
+  "passed": false,
+  "cases": {
+    "straight": {
+      "passed": true,
+      "mean_vx": 3.399299122559249,
+      "mean_yaw": 6.0291439155143005e-05,
+      "yaw_rmse": 6.165971271181525e-05,
+      "side_rms": 0.0001082921622407699,
+      "peak_tilt_degrees": 1.4438930782488804,
+      "falls": 0,
+      "peak_clearance_mm": 0.0,
+      "final_heading_drift_deg": 0.048237597064214995,
+      "peak_heading_drift_deg": 0.048237597064214995,
+      "final_cross_track_m": 0.01385478761792377,
+      "peak_cross_track_m": 0.01385478761792377,
+      "forward_distance_m": 20.594451753402296,
+      "heading_limit_deg": 2.0,
+      "cross_track_limit_m": 0.15
+    },
+    "left_arc": {
+      "passed": true,
+      "mean_vx": 3.4140781406405933,
+      "mean_yaw": 0.2782022323158027,
+      "yaw_rmse": 0.036331004286180316,
+      "side_rms": 0.0819539706059429,
+      "peak_tilt_degrees": 1.974755498927592,
+      "falls": 0,
+      "peak_clearance_mm": 19.82564671358407
+    },
+    "right_arc": {
+      "passed": true,
+      "mean_vx": 3.415750837494027,
+      "mean_yaw": -0.2763977955042471,
+      "yaw_rmse": 0.041066991198077996,
+      "side_rms": 0.06936138589911234,
+      "peak_tilt_degrees": 2.4674089096105716,
+      "falls": 0,
+      "peak_clearance_mm": 24.113972599983892
+    },
+    "pushed_straight": {
+      "passed": false,
+      "mean_vx": 3.446208250841177,
+      "mean_yaw": 0.010124157100457252,
+      "yaw_rmse": 0.010277353949748637,
+      "side_rms": 0.0007729065533651644,
+      "peak_tilt_degrees": 1.321695897372658,
+      "falls": 0,
+      "peak_clearance_mm": 0.21105817567690366,
+      "final_heading_drift_deg": 4.115601231562094,
+      "peak_heading_drift_deg": 4.115601231562094,
+      "final_cross_track_m": 0.7980540475898191,
+      "peak_cross_track_m": 0.7980540475898191,
+      "forward_distance_m": 20.832910008099827,
+      "heading_limit_deg": 5.0,
+      "cross_track_limit_m": 0.4
+    },
+    "pushed_left_arc": {
+      "passed": true,
+      "mean_vx": 3.695086860103861,
+      "mean_yaw": 0.30367303185029654,
+      "yaw_rmse": 0.1281844333021747,
+      "side_rms": 0.12105949636222534,
+      "peak_tilt_degrees": 3.668813800427235,
+      "falls": 0,
+      "peak_clearance_mm": 36.03535584220309
+    },
+    "pushed_right_arc": {
+      "passed": true,
+      "mean_vx": 3.462275008473199,
+      "mean_yaw": -0.26209454822647515,
+      "yaw_rmse": 0.04500103834392936,
+      "side_rms": 0.0786088526692885,
+      "peak_tilt_degrees": 2.2176614881457213,
+      "falls": 0,
+      "peak_clearance_mm": 28.5800205706106
+    }
+  }
+}

@@ -4,8 +4,8 @@
 import argparse
 import mujoco, numpy as np, torch
 import PIL.Image as I
-from rl01.env import build_train_model
-from rl01.play import load_policy, make_env, policy_action, set_cmd
+from rl01.go2_02_env import build_train_model
+from rl01.go2_05_play import load_policy, make_env, policy_action, set_cmd
 
 ap = argparse.ArgumentParser()
 ap.add_argument("checkpoint"); ap.add_argument("--vx", type=float, nargs="+", default=[0.5]); ap.add_argument("--out", required=True)

@@ -697,3 +697,120 @@
   - `runs/d1_free_vt_r9_s1`（从 `runs/d1_free_vt_r7_s3/model_1050.pt` + `--init-std 0.25` 热启动，[d1_free_vt_r9_s1.log](../runs/d1_free_vt_r9_s1.log)，`robustness=1.0`，`350` 轮 / `277.2s`，RTX 3050 GPU）：全程 `falls=0`，第 350 轮 `reward=8.780`、`tilt_deg=2.04°`、`vy_mae=0.041`、`yaw_mae=0.095`。
   - 更新 [web_d1_max.py](../src/rl01/web_d1_max.py#L18) 默认检查点为 [runs/d1_free_vt_r9_s1/model_350.pt](../runs/d1_free_vt_r9_s1/model_350.pt)。
 - **验证层级与限制**：按用户要求训练完成后未执行独立评估脚本与画图，仅由用户直接在 WebLab 实测检验；本地 `proc.sh list` 与 `ps` 已确认无训练后台进程残留。
+
+## 2026-11-29 会话29：脚本扁平编号重命名、D1 Max 3.5 m/s 全向移动与后轮反转刹车训练，以及 WebLab 限速/转向/高速掉帧修复（MuJoCo）
+
+- **目标与环境**：
+  1. 将 `src/rl01/` 下全部非 `__init__.py` 脚本扁平重命名为带机器人与顺序前缀（`base_00_...`、`d1_01_...`、`go2_01_...`），更新全仓调用与导入并逐项实测；
+  2. 从 `runs/d1_free_vt_r9_s1/model_350.pt` 起步训练 D1 Max 全向移动至 `3.5 m/s` 课程学习（含域随机化、`360°` 多向冲击与 `cmd -> 0` 后轮主动反转急刹），并参照 Go2 修复行进转向姿态；
+  3. 修复 WebLab 上限卡在 `0.65 m/s`、行进轻点/长按 `Q/E` 转向异常、以及 Go2/D1 高速运行掉帧问题。
+  - 环境：本机 Linux，RTX 5070 12 GB + 16 核 CPU，CUDA 512 并行环境（约 `29k–32k samples/s`）。
+
+- **任务一：`src/rl01/` 脚本平铺重命名与调用链全检**：
+  - 按确定映射扁平重命名 `src/rl01/` 全部 21 个模块（保留 `from rl01.<mod> import ...` 导入规范）：
+    - 基础共享：`base_00_sim.py`、`base_01_stand.py`、`base_02_ppo.py`；
+    - D1 Max：`d1_01_flat_pilot_env.py`、`d1_02_champ_ik.py`、`d1_03_omni_env.py`、`d1_04_train_omni.py`、`d1_05_web_preview.py`；
+    - Go2：`go2_01_walk_openloop.py`、`go2_02_env.py`、`go2_03_symmetry.py`、`go2_04_train_base.py`、`go2_05_play.py`、`go2_06_plot.py`、`go2_07_posture.py`、`go2_08_blend.py`、`go2_09_train_maneuver.py`、`go2_10_teacher.py`、`go2_11_train_stairs_omni.py`、`go2_12_stairs_play.py`、`go2_13_stairs_eval.py`。
+  - 同步更新 `tools/resume.py`、`web/server.py`、`tools/eval/*.py`、`go2_04_train_base.py` 源码快照列表、`01.md`、`tools/eval/README.md` 与 `models/agibot_d1_max/README.md`。
+  - **实测结果**：38 个 Python 文件 `py_compile` 与全部 21 个模块导入均通过（退出码 0）；全部入口脚本无头执行与 `web/server` 双引擎加载均通过；`go2_13_stairs_eval.py` 仅支持 45 维检查点（对 45 维通过，对 `go2_stairs_omni_v12` 报 495 vs 528 为既有维度预期），`tools/eval/{compare,jerk,terms2,transition,wobble}.py` 为引用已删除 `go2_vel2_v4/v5` 的旧评估脚本（通过 AST 导入检查）。
+
+- **任务二：D1 Max `3.5 m/s` 全向课程、转向姿态与后轮反转刹车（[d1_03_omni_env.py](../src/rl01/d1_03_omni_env.py)、[d1_04_train_omni.py](../src/rl01/d1_04_train_omni.py)）**：
+  - **物理探针与问题根因**：
+    1. 实测 `r9_s1` 在 `3.5 m/s` 直接将轮速归零会前倾至 `+42°` 于 `0.24–0.28 s` 翻倒；而前轮顺势滑行调速（`0.65 * v_body / R`）配合后轮主动反转（`-2..-8 rad/s` + 放开刹车阶段轮残差上限至 `15 rad/s`），可在 `mu=0.45..0.9` 上无栽头平稳刹停；同时刹车瞬态需门控 `settled_stand` 与反转奖励，避免总步奖励被 `clip(0, None)` 截断至 `0`（零梯度陷阱）。
+    2. `runs/d1_omni_v10_s1`（1200 轮 / 471s，保留留档）暴露 `straight` 停在 `2.681 m/s`、`left_arc` `6.0–7.6°` 滚转摇晃、停稳残留 `3.2–3.5°` 抬头与行进转向劈叉；MuJoCo 开环探针查明 `d1_max.xml` 轮执行器为 `kv=6 N·m/(rad/s)` 速度伺服且轴距 `0.656 m > 轮距 0.430 m`，原 `eff_track=0.52` 差速扭矩不足迫使策略甩腿侧倾转向，且非对称 `pair_dx_asym` 曾产生 `-27.7` 惩罚把奖励截断为 `0`。
+    3. 按物理实测将滚动差速等效半轮距改为随速度平滑放大（`1.58 -> 2.10` at `3.5 m/s`）、横向与混合转向段（`|vy|>0.03`）保持对角步态与斜行样本覆盖、约束驱动姿态有界高斯整形、收紧 `tap` 抬轮高度上限，并使 `long_active` 仅统计斜坡稳定段避免课程误卡死（`v11_s1` 于 `model_419.pt` 停下修正后留档）。
+  - **分段训练与验证轨迹**：
+    - `runs/d1_omni_v11_s2`（从 `v11_s1/model_419.pt` 训练 1500 轮 / `609.2s`，RTX 5070 CUDA）：第 120 轮即全胜推进至 `vmax=3.5 m/s, robustness=1.0`，第 1500 轮 `tilt_deg=0.96°`、`reward=12.661`、`falls=0`。多视角连续帧（`0.65 / 1.5 / 3.5 m/s` 转弯、`W->短按Q->W` 行进轻点变向、`3.5->0` 急刹）证实躯干保持 `0.1–0.8°` 水平、四轮对称接地、刹车无栽头且停稳回到 `0.0–0.1°`；`eval_speed` `straight` 达 `3.598 m/s`、`eval_omni` `stress` 16/16 PASS。
+    - `runs/d1_omni_v11_s3`（从 `v11_s2/model_1500.pt` 精修 600 轮 / `239.4s`，`--speed-stage 6`）：独立评估大幅突破——`eval_omni` `tracking` **12/12 PASS**（含 `arc_left`/`arc_right`）+ `stress` **16/16 PASS**；`eval_speed`（`3.5 m/s`）**5/6 PASS**（`straight` `3.579 m/s / tilt 0.16°`、`left_arc` `yaw=+0.205 / tilt 1.04°`、`right_arc` `yaw=-0.195 / tilt 1.16°`、`pushed_left_arc`、`pushed_right_arc` 全过）；仅余 `tap_clearance_p95` `26.0–30.3 mm > 25 mm` 与 `pushed_straight` 横偏 `0.76 m > 0.40 m`。
+    - `runs/d1_omni_v11_s4`（从 `v11_s3/model_600.pt` 收口精修 400 轮 / `158.9s`）：进一步压低 `tap` 目标净空（`9–17 mm`）与 `over_lift` 裕度，提高长直行与直线航向惩罚；全程 15–100% 健康检查 `fall_rate=0.0000`，最终轮 `reward=13.017`、`tilt_deg=0.88°`、`lift_mm=3.9 mm`、`vx_mae=0.102`、`vy_mae=0.034`、`yaw_mae=0.049`，`child_exit=0`。
+
+- **任务三：WebLab 三项修复（[web/app.js](../web/app.js)、[web/server.py](../web/server.py)、[d1_05_web_preview.py](../src/rl01/d1_05_web_preview.py)）**：
+  1. **限速上限解锁至 `3.5 m/s`**：[d1_05_web_preview.py](../src/rl01/d1_05_web_preview.py#L18) 默认检查点更新为 [runs/d1_omni_v11_s4/model_400.pt](../runs/d1_omni_v11_s4/model_400.pt)；[web/app.js](../web/app.js) 提取 `syncSpeedControls()`，在初始化及切换检查点（`checkpoint_status`）时同步更新 `#speedLimit.max`、`#speedLimitVal` 与 `#inplaceYawRate`。
+  2. **行进间转向与轻点微转修复**：原 `web/app.js` 对所有 `Q/E` 无差别套用 `160ms pendingTurns`，短按后还会调用 `tapD1Turn()` 执行 `stopControls()` 清空 `W` 并回发 `(0,0,wz)` 原地刹停微转，导致前行时点按转向直接中断前进并突变姿态；现通过 `isTranslating()` 区分场景——仅静止时保留 `<160ms` 原地 `2°` 轻点步态，行进中（`W/A/S/D` 或摇杆翻译非零）按 `Q/E` 立即平滑叠加差速转向，快速轻点保证 `200ms` 连贯微调航向且全程不断开 `W` 前进速度。
+  3. **Go2 与 D1 高速掉帧修复**：
+     - 服务端将 [web/server.py](../web/server.py) 与 [d1_05_web_preview.py](../src/rl01/d1_05_web_preview.py) 从 `25 Hz`（`frame % 2 == 0` 隔帧发送）恢复为完整 `50 Hz` 遥测并量化浮点精度；
+     - 前端 `Go2Renderer` 新增基于时间戳的位姿/四元数（`mat4FromLerpPosQuat`）与关节标签插值（含 Reset 瞬跳判定）、时间常数独立的相机平滑追踪（替代原受刷新率与 `25 Hz` 拍频影响的 `*0.22`）、按 `1 m` 网格随动无限延展的地板着色器（消除 `28 m` 后棋盘消失感）、预分配轨迹 VBO，并将繁重的 DOM/Canvas 仪表与示波器重绘节流至 `<= 25 Hz`。
+
+- **验证层级与说明**：
+  - RL 策略在 `v11_s3/model_600.pt` 上已完成独立 MuJoCo `eval_omni`、`eval_speed` 与多视角连续帧 PNG 核验；
+  - `v11_s4/model_400.pt` 已完成 400 轮监督训练（0 摔倒、`child_exit=0`）并通过了 Web/D1 预览服务的 Python 字节码编译检查；按用户明确要求（“不需要测试了”），未再运行 `v11_s4` 终版独立评测套件或启动 WebLab 实机浏览器测试；当前尚未做 Go2/D1 sim2sim 与真机验证。
+
+## 2026-11-29 会话30：D1 Max 真机短按扭身保持与长按踏步柔顺过渡设计及 `freer10` 500 轮训练（MuJoCo）
+
+- **用户观察与问题定位**：
+  - 对照真机视频 [turn.mp4](../jpeg/turn.mp4)（尤其 `00:03→00:05` 及 `00:04` 截图）与 [turn侧视.mp4](../jpeg/turn侧视.mp4)，真机原地转向存在两段物理模态：
+    1. **短按微转**：四轮压地基本不抬不移，靠前双腿同向平行侧倾、后双腿反向平行侧倾、左右轮微幅前后错位的闭链几何变形扭转机身，松手后**保持该扭身姿态**；
+    2. **长按/累计超幅**：累计偏转超过腿部舒适扭转余量后才抬脚进入对角踏步（`free_r9` 长按效果已正确，但短按因首步强制起跳和停稳强拉回 `q_dev=0` 而错误）。
+  - **关键量化探针与底层建模缺陷**：
+    1. 实测 `runs/d1_free_vt_r9_s1/model_350.pt` 长按单步跨幅为 **`+5.94° ~ +8.41°`**（`wz=+0.35/+0.55`，`ABAD ≈ 0.10–0.14 rad`）。
+    2. 闭链三维 IK 探针暴露 [d1_max.xml](../models/agibot_d1_max/d1_max.xml) 中 `BASE_LINK_collision` 盒体在 `ABAD=0` 时已与全部 4 条 `*_HIP_LINK_collision` 胶囊**静态穿插 `19 mm`**且缺失 `<contact><exclude>`，把四条腿锁死在 `ABAD ≥ 0`，根本无法像真机那样向内侧倾。补齐 `BASE_LINK <-> *_HIP_LINK` 邻接排除后，纯闭链三维扭身在 `2° ~ 12.8°` 实转范围内实现 **`max_clr = 0.00 mm`、机身倾角 `0.10°`**，实转角约为名义 LUT 扭角的 `1.25` 倍。
+
+- **设计决策与代码实现（[d1_max.xml](../models/agibot_d1_max/d1_max.xml)、[d1_03_omni_env.py](../src/rl01/d1_03_omni_env.py)、[d1_04_train_omni.py](../src/rl01/d1_04_train_omni.py)）**：
+  1. **为何选用 `--twist-limit-deg 6.5` 与 `0.80` 积分系数**：`6.5°` LUT 扭角 × `1.25` 闭链实转比 ≈ `8.2°` 实转门槛，正好贴合 `r9` 单步跨幅（`6–8.4°`）和真机 `00:04` 姿态；`0.80 * wz * dt` 积分抵消 `1.25×` 比例使点按角速度跟踪 1:1 匹配。
+  2. **严格镜像 3D 闭链查找表 `_build_twist_table()`**：初始化时对 `±0.20 rad` 网格求解含轮圆柱滚转触地高度补偿（`dz_wheel`）的精确非线性 3D IK，并用精确镜像生成负半轴（镜像误差 `2.36e-16`），推理期 O(N) 向量插值，且保持 `60/64` 维观测契约不变（直接兼容 `r9` 热启与 WebLab）。
+  3. **柔顺过渡与防回弹状态机**：
+     - 门槛内原地转向保持 `moving=False`（零抬轮先验、松手冻结 `yaw_twist`）；
+     - 累计点按或点按保持后立即长按跨过 `6.5°` 时，滞回锁存 `turn_stepping=True`（防止回正扭角时抖动退回），`step_blend` 在 `0.10 s` 内从 `0→1` 柔顺淡入步态；
+     - 仅在 `step_blend >= 0.50`（摆动脚开始卸载起抬）或进入 `vx/vy` 移动时才按 `exp(-dt/0.14)` 平滑回正 `yaw_twist`，消除点按刚触线松手导致的姿态回弹。
+  4. **停稳奖励按合法扭身参考分解**：将 `q_dev`、`foot_dx/dy`、`pair_dx_asym`、`pair_dy_asym`、`abad_sym` 与 `settled_stand` 全部改为相对 `_twist_ref(self.yaw_twist)` 计算——横向 `vy` 或长按踏步结束后 `yaw_twist=0`，沿用 `r9` 严格对称站姿约束；短按停稳时合法纯扭身零惩罚、仍严罚歪斜/单腿外撇。
+  5. **训练采样扩展（`vy_turn_only + twist_turn`）**：加入 24% `short_tap`（`0.10–0.24 s` → 100% 接停稳保持）及扭身停稳后 55% 同向串联（一半续点按、一半直接长按），覆盖“点按1→保持→点按2→点按3迈腿”与“点按1→保持→立刻长按”全部过渡路径。
+
+- **训练与多视角（含前视）核验**：
+  - `runs/d1_free_vt_r10_s1`（从 `runs/d1_free_vt_r9_s1/model_350.pt` 热启，`--free-gait --vy-turn-only --twist-turn --twist-limit-deg 6.5 --robustness 1.0`，512 环境 RTX 5070 CUDA，500 轮 / `158.3s`，[train_d1_free_vt_r10_s1.log](../runs/train_d1_free_vt_r10_s1.log)）：200 轮起 `fall_rate` 降至 `0.0000`，最终第 500 轮 `reward=11.135`、`vy_mae=0.043`、`yaw_mae=0.088`、`tilt_deg=3.36°`、`lift_mm=11.1 mm`（[training_curves.png](../runs/d1_free_vt_r10_s1/training_curves.png)）。
+  - **定量与前视/前3/4/侧视/俯视连续帧检验**（[r10_tap1_hold.png](../runs/d1_free_vt_r10_s1/inspect/r10_tap1_hold.png)、[r10_tap1_2_3_step.png](../runs/d1_free_vt_r10_s1/inspect/r10_tap1_2_3_step.png)、[r10_tap1_then_long.png](../runs/d1_free_vt_r10_s1/inspect/r10_tap1_then_long.png)）：
+    - **单次点按保持**：`0.14s` 点按转至 `+5.07°` 后松手保持 1.5s，全程 **`clr = 0.0 mm`**、`yaw` 稳定保持在 `+5.6°~+6.2°` 无回弹；
+    - **累计点按 1 → 2 → 3 迈腿**：Tap 1 保持 `+5.6°`（`0 mm`）→ Tap 2 保持 `+11.2°`（`0 mm`，前视双前腿平行同向倾斜、后双腿反向倾斜、四轮压地，与真机 `00:04` 截图高度一致）→ Tap 3 越线自动迈腿（`clr=41.8 mm`）转至 `+18.6°` 并回正；
+    - **点按保持 → 立刻长按柔顺过渡**：从 `+5.7°` 扭身态立刻长按，`+5.7° → +8.5°`（接地续扭）→ `+13.7° → +38.0° → +52.7°`（顺滑切入连续踏步，`wz ≈ +0.55~+0.61 rad/s`），无顿挫无回弹；
+    - **保留项回归**：长按左右转 `wz=+0.556 / -0.553 rad/s`，左右横移 `vy=+0.210 / -0.206 m/s`，8 方向满强度推力（`robustness=1.0`）站立 `8/8`、横移 `8/8`、转向 `8/8`（总计 **24/24** 全部存活）。
+  - **观察到的残余瑕疵（透明记录）**：`model_500.pt` 沿袭自 `r9_s1` 的约 `3.7°` 静态轻微抬头俯仰尚未在 500 轮内完全消平，且 1.5s 静止保持期间轮子有约 `~2 cm/s` 微缓滚动（`fshift 15→40 mm`）；若继续精修或合并至 `3.5 m/s` 全向模型，可加回站立直立高斯与更强静止轮速锁定。
+- **二次迭代：解决 `r10_s1` 站立内夹腿与长按转向劈叉（`r10_s2` 诊断 → `r10_s3` 从零训练 500 轮）**：
+  - **用户 WebLab 实测反馈（针对 `r10_s1/model_350.pt`）**：扭身效果本身已正确，但暴露两项姿态缺陷——① 初始站位四腿严重向内收夹（前轮距 `289 mm`，远小于默认 `home 429.5 mm`）；② 长按转向时四腿向外劈叉跨度过大（前轮距 `582–649 mm`、`max|abad|=0.303 rad`，远宽于原版 `r9_s1` 实测 `471–550 mm` / 均 `510 mm`、`max|abad|=0.145`）。
+  - **三层根因定位（用数据而不是拍脑袋调权）**：
+    1. **轮距对称盲区**：原有 `pair_dy_asym = (dy_L + dy_R)²` 与 `abad_sym = (q_L + q_R)²` 只罚左右整体平移，对**对称内夹（`-d, +d`）**和**对称外劈（`+d, -d`）**输出恒为 `0`，因此策略可以免费把腿缩到 `289 mm` 或劈到 `649 mm`。
+    2. **全局修改 XML 破坏历史检查点**：`r9_s1` 原本在存在 `19 mm` 机身-大腿穿插的物理下训练，隐含了站立内收偏置与大外摆力矩（被穿插碰撞盒顶住）；直接改 `d1_max.xml` 会连带让旧 `r9_s1` 站立塌到 `255.5 mm`。因此还原 [d1_max.xml](../models/agibot_d1_max/d1_max.xml)，改为在 [d1_03_omni_env.py](../src/rl01/d1_03_omni_env.py) 的 `build_model(..., exclude_hip_base=self.cfg.twist_turn)` 按配置动态排除，使 `r9_s1` 恢复 `440.2 mm` 原生站姿，同时保留 `twist_turn` 干净内收能力。
+    3. **热启动动作截断饱和陷阱（`r10_s2` 诊断）**：新增非饱和轮距整形 `w_err_rms = sqrt(0.5*((dy_FL-dy_FR)²+(dy_RL-dy_RR)²))`（站立双尺度高斯 `0.090 / 0.025 m` + 线性截断罚项、转向超出 `55 mm` / `|abad|>0.12` 线性轻罚、`abad_s=0.16`）后，热启续训的 `runs/d1_free_vt_r10_s2`（500 轮 / `160.0s`，第 450 轮最佳，第 488–500 轮因固定学习率出现末尾回撤）已把长按转向完全修回 `409–501 mm`（`max|abad|=0.114`），但站立仍停在 `360.5 mm / pitch +3.37°`。逐项打印 `act` 查明：`r10_s2` 从 `r9_s1 → r10_s1` 继承了深度越界饱和的原始输出（`ABAD ±1.01`、`KNEE +1.96`，在 `std=0.18` 下超 `[-1,1]` 截断壁 `5.3σ`），尽管零动作站立本身即可拿到 `438.6 mm / -0.01°` 且 `posture` 高出 `+6.2`（`6.71` vs `0.53`），PPO 探索样本全被 `np.clip` 截平失去梯度。
+  - **最终方案与结果（`runs/d1_free_vt_r10_s3`，从零训练 500 轮）**：
+    - 放弃受饱和污染的热启，在 [d1_03_omni_env.py](../src/rl01/d1_03_omni_env.py) 中仅对 `twist_turn` 加强越界饱和惩罚（`-0.60`），并从零训练 `runs/d1_free_vt_r10_s3`（`--free-gait --vy-turn-only --twist-turn --twist-limit-deg 6.5 --robustness 1.0 --init-std 0.45 --lr 8e-4 --desired-kl 0.01 --num-envs 512 --iterations 500`，`182.9s`，[train_d1_free_vt_r10_s3.log](../runs/train_d1_free_vt_r10_s3.log)、[training_curves.png](../runs/d1_free_vt_r10_s3/training_curves.png)）。
+    - 全程 500 轮 **`fall_rate = 0.0000`**，自适应 KL 消除末尾抖动，最终第 500 轮 `reward=12.286`、`tilt_deg=0.80°`、`vy_mae=0.051`、`yaw_mae=0.146`。
+    - **`runs/d1_free_vt_r10_s3/model_500.pt` 五项定量核验**：
+      - **初始站立（`cmd=0`）**：前轮距 `431/435/438 mm`、后轮距 `432/436/438 mm`（紧贴默认 `429.5 mm`）、`max|abad|=0.011`、`|raw_act|max=0.14`（零饱和）、**`tilt=0.09°`**、`clr=0.0 mm`；
+      - **长按原地转向（`±0.55 rad/s`）**：前轮距 `421–511 mm`（均 `460–462 mm`，比原版 `r9_s1` 的 `510 mm` 更紧凑利落）、`max|abad|=0.091–0.092 rad`、`wz=+0.59 / -0.61 rad/s`、`tilt=0.41°–0.82°`；
+      - **单次点按 + 2s 保持（`0.14s @ ±0.55`）**：左 `+4.53° → +4.27°` / 右 `-4.54° → -4.28°`，全程 **`clr=0.00 mm`**、`fshift=15.2–15.5 mm`、`fw=430→437 mm`、`tilt=0.03°–0.19°`；
+      - **累计点按 1→2→3 迈腿**：Tap 1 `+4.39° → 保持 +4.27°`（`clr=0.0 mm, fshift=9.6 mm`）→ Tap 2 `+8.84° → 保持 +8.08°`（`clr=0.0 mm, fshift=17.8 mm`）→ Tap 3 自动起抬迈腿至 `+12.75° → 保持 +12.25°`（`clr=23.9 mm`）；
+      - **点按保持 → 立刻长按**：从 `+4.27°` 立刻长按，最小回弹 `+0.36°`（零倒退），2s 平滑转至 `+65.73°`，全程 `fw=417–509 mm`、`max|abad|=0.133`；
+      - **横移与抗扰**：`vy=±0.23` 实测 `+0.191 / -0.178 m/s`（`tilt=0.73°–0.94°`），8 方向满强度推力（`robustness=1.0`）**`24/24`** 全部存活。
+    - 用户已在 WebLab 实时预览 [runs/d1_free_vt_r10_s3/model_450.pt](../runs/d1_free_vt_r10_s3/model_450.pt) 并确认效果满意，指示跳过额外 PNG 渲染直接收口文档。
+- **验证层级与下一步**：当前验证层级为 MuJoCo 仿真 5 项定量套件 + 24/24 八向冲击 + 用户 WebLab 实时预览（`model_450.pt`），未做 sim2sim 与真机部署。推荐使用 `runs/d1_free_vt_r10_s3/model_500.pt`（或用户已实测满意的 `model_450.pt`）；若本地 `web/server.py` 是在改动 `d1_03_omni_env.py` 之前启动的，需重启服务端以加载按配置隔离的 `exclude_hip_base=cfg.twist_turn`。后续可将本套 `--twist-turn` 干净架构并入 `3.5 m/s` 全向急刹训练。
+
+## 2026-11-29 会话31：D1 Max 统一 ±3.5 m/s 双向全向移动 + 行进短按扭身保持 + 对角迈腿转向（`d1_omni_v12_s1 → s2 → s3`）
+
+- **用户需求与出发点**：
+  1. 以 `runs/d1_free_vt_r10_s3/model_500.pt` 为起点训练统一全向运动策略；
+  2. **行进间短按扭身保持**：行驶中短按转向仅做受控扭身并保持该扭转姿态继续直行，只有累计超限（`6.5°` LUT / `~8.2°` 实转）才迈开腿；
+  3. **行进间长按迈腿转向**：修复此前 `v11` 行进转向“腿几乎固定死滑转”的问题，改回可见的交替对角迈腿+轮速协调；
+  4. **双向对称 `±3.5 m/s`**：后退速度上限同步开放至 `-3.5 m/s`，急刹前轮同样顺势滑行/反转制动。
+
+- **核心设计与三轮迭代演进（[d1_03_omni_env.py](../src/rl01/d1_03_omni_env.py)、[d1_04_train_omni.py](../src/rl01/d1_04_train_omni.py)、[d1_05_web_preview.py](../src/rl01/d1_05_web_preview.py)、[web/app.js](../web/app.js)）**：
+  1. **统一态机制（`free_gait + omni_brake + twist_turn`）**：
+     - 去掉 `_sync_free_phase()` 与 `free_controls()` 对 `|vx|` 的隔离限制，使 `twist_turn` 在任意前/后行驶速度下生效，并从 `unwind` 中移除 `|vx| > 0.03` 条件——行进短按松手后 `yaw_twist` 保持冻结直行（探针实测 `±1.0..±3.5 m/s` 下持扭直行 `clr = 0.0 mm`、`tilt <= 0.22°`），仅当跨限进入踏步（`step_blend >= 0.50`）或横向 `|vy| > 0.03` 时才平顺回正；
+     - 在行进长按踏步时解除 `turn_w` 抑制、`rolling_drive` 刚性保姿与 `abad_s=0.10` 锁死，仅把高速刚性差速（`v11` 的 `1.58–2.10`）替换为速度自适应迈腿辅助差速 `step_track`，让对角迈腿在各速度段均清晰可见；
+     - [d1_04_train_omni.py](../src/rl01/d1_04_train_omni.py) 将 `--max-reverse` 默认改为 `None`（对称跟随 `max_speed` 至 `±3.5 m/s`），前后采样（直行/弯道/短按/刹车）与前后轮反转制动对称化；[web/app.js](../web/app.js) 将行进轻点脉冲时间窗口 `D1_MOVING_TAP_MS` 设为 `140 ms`。
+  2. **`d1_omni_v12_s1`（热启 `r10_s3/model_500.pt` 1500 轮 / `552.7s`）与尾部外劈根因诊断**：
+     - 第 134 轮即全胜晋级 `vmax=3.5, robustness=1.0`，第 1500 轮 `fall_rate=0.0000`、`tilt_deg=0.86°`、`reward=12.562`；行进扭身与前向转向表现良好，但倒退转向时出现**前腿外劈过宽（`fw=542–612 mm`、`max|abad|=0.20`）、后腿内夹（`rw=342–428 mm`）与低头 `-1.8°..-3.6°`**。
+     - **原因查明**：① `w_err_rms` 对前后轮距平均且带 `55 mm` 死区，`turn_abad_excess` 按 4 腿均值稀释 4 倍，导致双腿外摆扣分极轻；② `step_track = 0.215 + 0.35*|v|/3.5` 在 `2.5–3.5 m/s` 力矩偏弱，使策略靠外劈前轮增大倾角/轮距“抄近道”拿转向高分（倒退转向劈腿比紧凑零 ABAD 高 `+1.45/步`）。
+  3. **`d1_omni_v12_s2`（从 `v12_s1/model_1500.pt` 精修 600 轮 / `218.3s`）与前后对称破局**：
+     - 将 `w_err_rms` 拆分为逐对最坏轮距 `w_max_err` + 前后差 `w_fr_asym`、强化逐腿均值+峰值 `turn_abad_excess` 与转弯俯仰约束、`rolling_drive` 加回轮距维持，并将 `step_track` 调至 `0.215 + 0.85*|v|/3.5`、行进转向残差 `abad_s=0.13`。
+     - 第 600 轮 `fall_rate=0.0000`、`tilt_deg=0.63°`、`yaw_mae=0.076`、`d1_max_speed` 5/6 PASS（含 `pushed_straight`）、32/32 八向抗扰全过，且前进转向全面收紧（`1.5/2.5/3.5 m/s` `fw=464–467 mm`, `rw=476–480 mm`）；但因仅开了左右镜像而无前后对称且热启继承了 `s1` 习惯、自适应学习率在后半段衰减到 `5e-5`，用户与实测均发现倒退转向（`rev-1.5/2.5/3.5_t` `fw=487–519 mm` max `543 mm`）仍略宽于前进。
+  4. **`d1_omni_v12_s3`（加入 180° 前后等变对称损失 `--rot180-sym 1.5`，从 `v12_s2/model_600.pt` 续训 500 轮 / `185.3s`）**：
+     - **物理学核验**：实测 D1 Max 在 MuJoCo 中满足 **99.98% 绕 Z 轴 180°（`rot180`）等变不变性**（`FBL↔RAR, FAR↔RBL`，状态/动作/指令对应变号，行进转弯 1 步观测误差仅 `0.00018`，`±2.5 m/s` 直行仅 `0.00007`）。直接复用 `PPO` 既有 `mirror/sym_coef` 接口在训练期施加 `(rot180_obs, rot180_action)` 等变损失，与 `MirroredActor` 左右镜像叠加构成完整 $D_2$ 四向对称，且**完全不改变网络结构和检查点兼容格式**。
+     - 同步对齐前/后采样至 `50%/50%`、收紧弯道死区至 `15 mm / 0.085 rad`、`step_track` 微调至 `0.215 + 0.72*|v|/3.5` 并将对角摆动抬腿权重提至 `2.50`。
+     - **最终第 500 轮成果（[model_500.pt](../runs/d1_omni_v12_s3/model_500.pt)、[training_curves.png](../runs/d1_omni_v12_s3/training_curves.png)、[rev_vs_fwd_turn.png](../runs/d1_omni_v12_s3/inspect/rev_vs_fwd_turn.png)）**：
+       - 末 100 轮 **`0` 摔倒**，`reward=13.486`、`tilt_deg=0.69°`、`vy_mae=0.036`、`yaw_mae=0.075`、`vx_mae=0.115`；
+       - **站立（`cmd=0`）**：`fw=438 mm / rw=438 mm`、`|ab|max=0.013`、`tilt=0.09°`、`clr=0.0 mm`；
+       - **前后转向实现 `D2` 精确镜像紧凑**：`±1.5 m/s` 前进 `fw/rw=448/468 (max 507)` vs 倒退 `465/450 (max 503)`（`|ab|max=0.094/0.087`、`wz=+0.50/+0.50`、`rev_vs_fwd_turn.png` 视觉确认四腿前后完全一致且交替对角迈腿清晰）；`±2.5 m/s` 前进 `435/474` vs 倒退 `467/434 (max 495)`；`±3.5 m/s` 前进 `423/482` vs 倒退 `473/417 (max 500)`、`wz=+0.28/+0.28`；
+       - **对称 `±3.5 m/s` 巡航与急刹**：`+3.5→0` 实测 `+3.39 m/s`、`t_stop=0.68s`、后轮反转 `-21.7 rad/s`、`settle_tilt=0.25°`；`-3.5→0` 实测 `-3.40 m/s`、`t_stop=0.70s`、前轮反转 `+21.6 rad/s`、`settle_tilt=0.15°`，全程 `0` 摔倒；
+       - **行进短按扭身保持**：`vx = ±1.5, ±3.0 m/s` 下点按保持 `tw=+3.53°` 冻结直行不回正，`clr <= 0.44 mm`；
+       - **原地短按/累计/迈腿与抗扰**：单按 `+4.42°→+4.43°`（`clr=0.03 mm, fshift=11.4 mm`），Tap 1→2→3 迈腿（`0.0 → 0.0 → 17.7 mm`），横移 `±0.17 m/s`、`32/32` 八向推力（`rob=1.0`）全活，`d1_max_speed` 5/6 PASS（含 `left_arc`/`right_arc`/`pushed_left_arc`/`pushed_right_arc`/`straight`）；
+       - 已将 [d1_05_web_preview.py](../src/rl01/d1_05_web_preview.py#L18) 默认检查点更新为 [runs/d1_omni_v12_s3/model_500.pt](../runs/d1_omni_v12_s3/model_500.pt)。
+
+- **验证层级与说明**：当前验证层级为 MuJoCo 仿真量化全项评测、`d1_max_speed`、多视角连续帧（[rev_vs_fwd_turn.png](../runs/d1_omni_v12_s3/inspect/rev_vs_fwd_turn.png)）及用户前期对 `v12_s1/s2/s3` 节点的实时 WebLab 预览，未做 sim2sim 与真机部署；遵循用户指示未追加额外多余测试，可直接作为统一全向基线在 WebLab 下拉选用 `d1_omni_v12_s3/model_500.pt`。

@@ -22,7 +22,7 @@ def main():
     for key, value in vars(requested).items():
         if key != 'checkpoint' and value is not None:
             params[key] = value
-    cmd = [sys.executable, '-u', str(Path(__file__).resolve().parents[1] / 'src/rl01/train.py')]
+    cmd = [sys.executable, '-u', str(Path(__file__).resolve().parents[1] / 'src/rl01/go2_04_train_base.py')]
     for key, value in params.items():
         if value is None or value is False:
             continue

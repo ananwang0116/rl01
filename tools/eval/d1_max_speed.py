@@ -9,8 +9,8 @@ import matplotlib.pyplot as plt
 import numpy as np
 import torch
 
-from rl01.d1_max_omni import OmniEnv
-from rl01.train_d1_max_omni import load_policy
+from rl01.d1_03_omni_env import OmniEnv
+from rl01.d1_04_train_omni import load_policy
 
 
 def evaluate(checkpoint, output, *, preview_speed=None, turn_rate=.26, seed=2406, render=True):

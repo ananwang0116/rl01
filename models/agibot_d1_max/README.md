@@ -21,8 +21,8 @@ URDF 和网格来自[智元官方下载页](https://www.agibot.com.cn/support/so
 从仓库根目录运行站立预览。
 
 ```bash
-uv run python src/rl01/stand.py --robot d1-max --view
-uv run python src/rl01/stand.py --robot d1-max --seconds 10
+uv run python src/rl01/base_01_stand.py --robot d1-max --view
+uv run python src/rl01/base_01_stand.py --robot d1-max --seconds 10
 ```
 
 - MJCF 保留官方 URDF 的 29 个 link、12 个转动腿关节、4 个连续轮关节和 12 处固定连接的坐标系。活动关节保留原名、父子关系、原点、轴向和角度限位。质量合计 41.04532 kg，惯量沿用官方 URDF。浮动基座加 16 个活动关节得到 `nq=23`、`nv=22`、`nu=16`。
@@ -51,7 +51,7 @@ uv run python -m rl01.play_d1_max /path/to/model_200.pt --command 0.5 0.35 --vie
 
 ## 全向与点按转向试训
 
-全向入口是 `rl01.train_d1_max_omni`，使用原 MJCF 的 16 路执行器。前后靠滚轮，横移靠交替支撑和轮脚摆动，短转向指令触发一次低后轮脚摆动。每段保存优化器和阶段配置，以 `--max-seconds` 按实际用时截止，并通过 `tools/proc.sh` 与 `tools/supervise.py` 运行。GPU 试验可加 `--device cuda --gpu-memory-gib 10`。
+全向入口是 `rl01.d1_04_train_omni`，使用原 MJCF 的 16 路执行器。前后靠滚轮，横移靠交替支撑和轮脚摆动，短转向指令触发一次低后轮脚摆动。每段保存优化器和阶段配置，以 `--max-seconds` 按实际用时截止，并通过 `tools/proc.sh` 与 `tools/supervise.py` 运行。GPU 试验可加 `--device cuda --gpu-memory-gib 10`。
 
 ```bash
 uv run python tools/eval/d1_max_omni.py 测试检查点.pt --stage all --profile promotion --out 评估目录

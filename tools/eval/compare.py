@@ -1,6 +1,6 @@
 import sys, numpy as np, torch
-from rl01.play import load_policy
-from rl01.posture import measure
+from rl01.go2_05_play import load_policy
+from rl01.go2_07_posture import measure
 V4 = "runs/go2_vel2_v4/model_400.pt"; V5 = "runs/go2_vel2_v5/model_400.pt"
 policies = {"v4(蹭地)": V4, "v5(抬腿)": V5, "混合 0.8~1.0": f"{V4},{V5},0.8,1.0"}
 speeds = [float(x) for x in sys.argv[1:]] or [0.3, 0.5, 0.8, 0.9, 1.0, 1.5, 2.0]

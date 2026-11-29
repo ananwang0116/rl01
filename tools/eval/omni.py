@@ -31,8 +31,8 @@ import numpy as np
 from PIL import Image, ImageDraw
 import torch
 
-from rl01.env import EnvCfg, Go2Env, S_ANG, S_LIN, S_QUAT, build_train_model, quat_to_R
-from rl01.play import load_policy
+from rl01.go2_02_env import EnvCfg, Go2Env, S_ANG, S_LIN, S_QUAT, build_train_model, quat_to_R
+from rl01.go2_05_play import load_policy
 
 
 class BudgetExpired(RuntimeError):

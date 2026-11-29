@@ -919,8 +919,8 @@ def main():
     if args.out is None:
         args.out = args.checkpoint.parent / f"eval_{args.checkpoint.stem}_{args.stage}_{args.profile}"
     args.out.mkdir(parents=True, exist_ok=True)
-    from rl01.d1_max_omni import OmniEnv
-    from rl01.train_d1_max_omni import load_policy, read_checkpoint
+    from rl01.d1_03_omni_env import OmniEnv
+    from rl01.d1_04_train_omni import load_policy, read_checkpoint
 
     torch.set_num_threads(1)
     actor, cfg = load_policy(str(args.checkpoint))

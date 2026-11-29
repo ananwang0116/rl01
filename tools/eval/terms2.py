@@ -1,5 +1,5 @@
 import numpy as np, torch
-from rl01.play import load_policy, make_env, set_cmd
+from rl01.go2_05_play import load_policy, make_env, set_cmd
 ac, ck = load_policy("runs/go2_vel2_v4/model_400.pt")
 def run(vx, label):
     env = make_env(ck, 128, 0.6); env.cfg.only_positive_rewards = False; set_cmd(env, vx)

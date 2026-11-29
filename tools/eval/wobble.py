@@ -1,5 +1,5 @@
 import numpy as np, torch
-from rl01.play import load_policy, make_env, set_cmd, policy_action
+from rl01.go2_05_play import load_policy, make_env, set_cmd, policy_action
 V4 = "runs/go2_vel2_v4/model_400.pt"; V5 = "runs/go2_vel2_v5/model_400.pt"
 policies = {"v4": V4, "v5": V5, "混合": f"{V4},{V5},0.8,1.0"}
 print("无推力，64 环境，400 步（丢掉前 150 步）；全部是时间序列的标准差/均方根，越小越稳")

@@ -1,7 +1,7 @@
 """v5 在新奖励（低速步态：目标高度随速度 + 上界 + 加重横滚俯仰惩罚）下各项每步贡献，用来定权重量级。
 用法：uv run python tools/eval/terms3.py [检查点] """
 import sys, torch
-from rl01.play import load_policy, make_env, set_cmd
+from rl01.go2_05_play import load_policy, make_env, set_cmd
 torch.set_num_threads(2)
 path = sys.argv[1] if len(sys.argv) > 1 else "runs/go2_vel2_v5/model_400.pt"
 ac, ck = load_policy(path)

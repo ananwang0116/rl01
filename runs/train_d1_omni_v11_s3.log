@@ -1,0 +1,84 @@
+supervisor_started pid=21063 child=21067 deadline_s=400.0
+cuda_device=NVIDIA GeForce RTX 5070 free_gib=10.36 allocator_limit_gib=4.0
+stage_started run=d1_omni_v11_s3 start=0 vmax=3.5 scale=1 wall_budget_s=340 nenv=512 device=cuda
+iteration=1 progress=0.2% wall_s=0.6 vmax=3.5 rob=1 reward=13.120 vx=0.106 vy=0.037 yaw=0.068 lift_mm=6.0 falls=0 timeouts=0 fps=19577
+iteration=15 progress=2.5% wall_s=6.1 vmax=3.5 rob=1 reward=12.778 vx=0.123 vy=0.036 yaw=0.055 lift_mm=4.5 falls=0 timeouts=0 fps=30874
+checkpoint_health progress=5% iteration=30 vmax=3.5 rob=1 fall_rate=0.0000 tilt_deg=0.99 vx_mae=0.108 vy_mae=0.036 yaw_mae=0.058 healthy=True
+iteration=30 progress=5.0% wall_s=11.9 vmax=3.5 rob=1 reward=12.757 vx=0.108 vy=0.036 yaw=0.058 lift_mm=4.5 falls=0 timeouts=0 fps=31807
+iteration=45 progress=7.5% wall_s=17.9 vmax=3.5 rob=1 reward=12.812 vx=0.119 vy=0.035 yaw=0.060 lift_mm=4.8 falls=0 timeouts=1 fps=31581
+checkpoint_health progress=10% iteration=60 vmax=3.5 rob=1 fall_rate=0.0000 tilt_deg=1.02 vx_mae=0.108 vy_mae=0.036 yaw_mae=0.058 healthy=True
+iteration=60 progress=10.0% wall_s=23.7 vmax=3.5 rob=1 reward=12.736 vx=0.108 vy=0.036 yaw=0.058 lift_mm=4.4 falls=0 timeouts=0 fps=31521
+checkpoint=/home/an/rl01/runs/d1_omni_v11_s3/model_60.pt
+supervisor_health child=21067 alive=True elapsed_s=30.0 silence_s=5.0
+iteration=75 progress=12.5% wall_s=29.6 vmax=3.5 rob=1 reward=13.008 vx=0.096 vy=0.034 yaw=0.055 lift_mm=4.7 falls=0 timeouts=0 fps=32128
+checkpoint_health progress=15% iteration=90 vmax=3.5 rob=1 fall_rate=0.0000 tilt_deg=0.81 vx_mae=0.126 vy_mae=0.037 yaw_mae=0.051 healthy=True
+iteration=90 progress=15.0% wall_s=35.5 vmax=3.5 rob=1 reward=12.743 vx=0.126 vy=0.037 yaw=0.051 lift_mm=3.9 falls=0 timeouts=0 fps=30422
+iteration=105 progress=17.5% wall_s=41.4 vmax=3.5 rob=1 reward=12.459 vx=0.138 vy=0.043 yaw=0.065 lift_mm=5.1 falls=0 timeouts=0 fps=30909
+checkpoint_health progress=20% iteration=120 vmax=3.5 rob=1 fall_rate=0.0000 tilt_deg=1.17 vx_mae=0.086 vy_mae=0.033 yaw_mae=0.056 healthy=True
+iteration=120 progress=20.0% wall_s=47.3 vmax=3.5 rob=1 reward=13.340 vx=0.086 vy=0.033 yaw=0.056 lift_mm=4.5 falls=0 timeouts=0 fps=31531
+checkpoint=/home/an/rl01/runs/d1_omni_v11_s3/model_120.pt
+iteration=135 progress=22.5% wall_s=53.3 vmax=3.5 rob=1 reward=13.309 vx=0.107 vy=0.036 yaw=0.062 lift_mm=5.3 falls=0 timeouts=0 fps=32179
+checkpoint_health progress=25% iteration=150 vmax=3.5 rob=1 fall_rate=0.0001 tilt_deg=1.01 vx_mae=0.106 vy_mae=0.038 yaw_mae=0.056 healthy=True
+iteration=150 progress=25.0% wall_s=59.2 vmax=3.5 rob=1 reward=12.956 vx=0.106 vy=0.038 yaw=0.056 lift_mm=4.6 falls=1 timeouts=495 fps=29664
+supervisor_health child=21067 alive=True elapsed_s=60.5 silence_s=0.0
+iteration=165 progress=27.5% wall_s=65.2 vmax=3.5 rob=1 reward=12.899 vx=0.113 vy=0.038 yaw=0.058 lift_mm=4.7 falls=1 timeouts=1 fps=29853
+checkpoint_health progress=30% iteration=180 vmax=3.5 rob=1 fall_rate=0.0001 tilt_deg=1.02 vx_mae=0.133 vy_mae=0.041 yaw_mae=0.063 healthy=True
+iteration=180 progress=30.0% wall_s=71.2 vmax=3.5 rob=1 reward=12.599 vx=0.133 vy=0.041 yaw=0.063 lift_mm=4.9 falls=1 timeouts=0 fps=30485
+checkpoint=/home/an/rl01/runs/d1_omni_v11_s3/model_180.pt
+iteration=195 progress=32.5% wall_s=77.3 vmax=3.5 rob=1 reward=12.735 vx=0.127 vy=0.039 yaw=0.059 lift_mm=5.1 falls=2 timeouts=1 fps=30476
+checkpoint_health progress=35% iteration=210 vmax=3.5 rob=1 fall_rate=0.0000 tilt_deg=1.06 vx_mae=0.121 vy_mae=0.041 yaw_mae=0.063 healthy=True
+iteration=210 progress=35.0% wall_s=83.2 vmax=3.5 rob=1 reward=12.758 vx=0.121 vy=0.041 yaw=0.063 lift_mm=4.9 falls=0 timeouts=3 fps=30854
+iteration=225 progress=37.5% wall_s=89.3 vmax=3.5 rob=1 reward=13.012 vx=0.101 vy=0.037 yaw=0.056 lift_mm=4.3 falls=0 timeouts=0 fps=31193
+supervisor_health child=21067 alive=True elapsed_s=90.5 silence_s=0.0
+checkpoint_health progress=40% iteration=240 vmax=3.5 rob=1 fall_rate=0.0002 tilt_deg=0.90 vx_mae=0.135 vy_mae=0.039 yaw_mae=0.056 healthy=True
+iteration=240 progress=40.0% wall_s=95.3 vmax=3.5 rob=1 reward=12.564 vx=0.135 vy=0.039 yaw=0.056 lift_mm=4.7 falls=2 timeouts=2 fps=28906
+checkpoint=/home/an/rl01/runs/d1_omni_v11_s3/model_240.pt
+iteration=255 progress=42.5% wall_s=101.3 vmax=3.5 rob=1 reward=12.400 vx=0.151 vy=0.044 yaw=0.065 lift_mm=5.2 falls=0 timeouts=0 fps=30922
+checkpoint_health progress=45% iteration=270 vmax=3.5 rob=1 fall_rate=0.0000 tilt_deg=1.15 vx_mae=0.101 vy_mae=0.032 yaw_mae=0.056 healthy=True
+iteration=270 progress=45.0% wall_s=107.2 vmax=3.5 rob=1 reward=13.359 vx=0.101 vy=0.032 yaw=0.056 lift_mm=4.9 falls=0 timeouts=0 fps=31564
+iteration=285 progress=47.5% wall_s=113.2 vmax=3.5 rob=1 reward=13.429 vx=0.105 vy=0.033 yaw=0.061 lift_mm=5.6 falls=0 timeouts=0 fps=31816
+checkpoint_health progress=50% iteration=300 vmax=3.5 rob=1 fall_rate=0.0000 tilt_deg=0.93 vx_mae=0.107 vy_mae=0.036 yaw_mae=0.053 healthy=True
+iteration=300 progress=50.0% wall_s=119.2 vmax=3.5 rob=1 reward=13.023 vx=0.107 vy=0.036 yaw=0.053 lift_mm=4.1 falls=0 timeouts=481 fps=29587
+checkpoint=/home/an/rl01/runs/d1_omni_v11_s3/model_300.pt
+supervisor_health child=21067 alive=True elapsed_s=121.4 silence_s=1.0
+iteration=315 progress=52.5% wall_s=125.2 vmax=3.5 rob=1 reward=12.759 vx=0.123 vy=0.037 yaw=0.059 lift_mm=5.3 falls=1 timeouts=3 fps=30393
+checkpoint_health progress=55% iteration=330 vmax=3.5 rob=1 fall_rate=0.0000 tilt_deg=1.04 vx_mae=0.106 vy_mae=0.034 yaw_mae=0.059 healthy=True
+iteration=330 progress=55.0% wall_s=131.1 vmax=3.5 rob=1 reward=13.069 vx=0.106 vy=0.034 yaw=0.059 lift_mm=4.4 falls=0 timeouts=1 fps=31177
+iteration=345 progress=57.5% wall_s=137.1 vmax=3.5 rob=1 reward=12.966 vx=0.114 vy=0.036 yaw=0.059 lift_mm=5.0 falls=0 timeouts=4 fps=31168
+checkpoint_health progress=60% iteration=360 vmax=3.5 rob=1 fall_rate=0.0000 tilt_deg=1.06 vx_mae=0.122 vy_mae=0.040 yaw_mae=0.062 healthy=True
+iteration=360 progress=60.0% wall_s=143.1 vmax=3.5 rob=1 reward=12.743 vx=0.122 vy=0.040 yaw=0.062 lift_mm=4.8 falls=0 timeouts=3 fps=31045
+checkpoint=/home/an/rl01/runs/d1_omni_v11_s3/model_360.pt
+iteration=375 progress=62.5% wall_s=149.1 vmax=3.5 rob=1 reward=13.078 vx=0.095 vy=0.036 yaw=0.052 lift_mm=3.9 falls=0 timeouts=2 fps=30631
+supervisor_health child=21067 alive=True elapsed_s=152.3 silence_s=2.0
+checkpoint_health progress=65% iteration=390 vmax=3.5 rob=1 fall_rate=0.0001 tilt_deg=0.96 vx_mae=0.121 vy_mae=0.036 yaw_mae=0.054 healthy=True
+iteration=390 progress=65.0% wall_s=155.1 vmax=3.5 rob=1 reward=12.711 vx=0.121 vy=0.036 yaw=0.054 lift_mm=4.4 falls=1 timeouts=7 fps=30083
+iteration=405 progress=67.5% wall_s=161.1 vmax=3.5 rob=1 reward=12.564 vx=0.141 vy=0.040 yaw=0.064 lift_mm=4.9 falls=0 timeouts=0 fps=30916
+checkpoint_health progress=70% iteration=420 vmax=3.5 rob=1 fall_rate=0.0000 tilt_deg=1.01 vx_mae=0.104 vy_mae=0.030 yaw_mae=0.051 healthy=True
+iteration=420 progress=70.0% wall_s=167.1 vmax=3.5 rob=1 reward=13.410 vx=0.104 vy=0.030 yaw=0.051 lift_mm=3.9 falls=0 timeouts=0 fps=31280
+checkpoint=/home/an/rl01/runs/d1_omni_v11_s3/model_420.pt
+iteration=435 progress=72.5% wall_s=173.1 vmax=3.5 rob=1 reward=13.472 vx=0.093 vy=0.033 yaw=0.058 lift_mm=5.2 falls=0 timeouts=0 fps=30908
+checkpoint_health progress=75% iteration=450 vmax=3.5 rob=1 fall_rate=0.0000 tilt_deg=1.13 vx_mae=0.125 vy_mae=0.041 yaw_mae=0.062 healthy=True
+iteration=450 progress=75.0% wall_s=179.2 vmax=3.5 rob=1 reward=12.673 vx=0.125 vy=0.041 yaw=0.062 lift_mm=5.4 falls=0 timeouts=463 fps=29522
+supervisor_health child=21067 alive=True elapsed_s=182.4 silence_s=2.0
+iteration=465 progress=77.5% wall_s=185.1 vmax=3.5 rob=1 reward=12.871 vx=0.110 vy=0.037 yaw=0.058 lift_mm=4.9 falls=0 timeouts=5 fps=30424
+checkpoint_health progress=80% iteration=480 vmax=3.5 rob=1 fall_rate=0.0000 tilt_deg=1.09 vx_mae=0.111 vy_mae=0.036 yaw_mae=0.059 healthy=True
+iteration=480 progress=80.0% wall_s=191.2 vmax=3.5 rob=1 reward=12.835 vx=0.111 vy=0.036 yaw=0.059 lift_mm=5.1 falls=0 timeouts=2 fps=31388
+checkpoint=/home/an/rl01/runs/d1_omni_v11_s3/model_480.pt
+iteration=495 progress=82.5% wall_s=197.2 vmax=3.5 rob=1 reward=12.905 vx=0.119 vy=0.039 yaw=0.063 lift_mm=5.4 falls=0 timeouts=6 fps=30569
+checkpoint_health progress=85% iteration=510 vmax=3.5 rob=1 fall_rate=0.0000 tilt_deg=1.07 vx_mae=0.122 vy_mae=0.039 yaw_mae=0.061 healthy=True
+iteration=510 progress=85.0% wall_s=203.3 vmax=3.5 rob=1 reward=12.831 vx=0.122 vy=0.039 yaw=0.061 lift_mm=5.0 falls=0 timeouts=4 fps=31001
+iteration=525 progress=87.5% wall_s=209.2 vmax=3.5 rob=1 reward=13.176 vx=0.092 vy=0.035 yaw=0.052 lift_mm=4.2 falls=0 timeouts=4 fps=30559
+supervisor_health child=21067 alive=True elapsed_s=212.5 silence_s=2.0
+checkpoint_health progress=90% iteration=540 vmax=3.5 rob=1 fall_rate=0.0000 tilt_deg=1.05 vx_mae=0.136 vy_mae=0.040 yaw_mae=0.061 healthy=True
+iteration=540 progress=90.0% wall_s=215.3 vmax=3.5 rob=1 reward=12.586 vx=0.136 vy=0.040 yaw=0.061 lift_mm=5.5 falls=0 timeouts=10 fps=29768
+checkpoint=/home/an/rl01/runs/d1_omni_v11_s3/model_540.pt
+iteration=555 progress=92.5% wall_s=221.3 vmax=3.5 rob=1 reward=12.526 vx=0.147 vy=0.043 yaw=0.066 lift_mm=5.7 falls=0 timeouts=0 fps=31027
+checkpoint_health progress=95% iteration=570 vmax=3.5 rob=1 fall_rate=0.0001 tilt_deg=1.14 vx_mae=0.089 vy_mae=0.031 yaw_mae=0.055 healthy=True
+iteration=570 progress=95.0% wall_s=227.3 vmax=3.5 rob=1 reward=13.516 vx=0.089 vy=0.031 yaw=0.055 lift_mm=4.5 falls=1 timeouts=0 fps=31154
+iteration=585 progress=97.5% wall_s=233.3 vmax=3.5 rob=1 reward=13.511 vx=0.099 vy=0.032 yaw=0.060 lift_mm=5.4 falls=0 timeouts=0 fps=31814
+checkpoint_health progress=100% iteration=600 vmax=3.5 rob=1 fall_rate=0.0000 tilt_deg=1.00 vx_mae=0.105 vy_mae=0.037 yaw_mae=0.056 healthy=True
+iteration=600 progress=100.0% wall_s=239.4 vmax=3.5 rob=1 reward=12.916 vx=0.105 vy=0.037 yaw=0.056 lift_mm=5.2 falls=0 timeouts=454 fps=29907
+checkpoint=/home/an/rl01/runs/d1_omni_v11_s3/model_600.pt
+cuda_peak_allocated_mib=61.6 cuda_peak_reserved_mib=78.0
+stage_complete iteration=600 wall_s=239.4 reason=iterations
+supervisor_complete child_exit=0 elapsed_s=240.9 reason=None

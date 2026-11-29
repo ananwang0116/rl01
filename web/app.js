@@ -19,6 +19,35 @@ function mat4Mul(a, b) {
   return out;
 }
 
+function mat4FromLerpPosQuat(p0, p1, alpha, scale = null) {
+  const px = p0[0] + (p1[0] - p0[0]) * alpha;
+  const py = p0[1] + (p1[1] - p0[1]) * alpha;
+  const pz = p0[2] + (p1[2] - p0[2]) * alpha;
+  let w0 = p0[3], x0 = p0[4], y0 = p0[5], z0 = p0[6];
+  let w1 = p1[3], x1 = p1[4], y1 = p1[5], z1 = p1[6];
+  if (w0 * w1 + x0 * x1 + y0 * y1 + z0 * z1 < 0) {
+    w1 = -w1; x1 = -x1; y1 = -y1; z1 = -z1;
+  }
+  let w = w0 + (w1 - w0) * alpha;
+  let x = x0 + (x1 - x0) * alpha;
+  let y = y0 + (y1 - y0) * alpha;
+  let z = z0 + (z1 - z0) * alpha;
+  const inv = 1 / (Math.hypot(w, x, y, z) || 1);
+  w *= inv; x *= inv; y *= inv; z *= inv;
+  const xx = x * x, yy = y * y, zz = z * z;
+  const xy = x * y, xz = x * z, yz = y * z;
+  const wx = w * x, wy = w * y, wz = w * z;
+  const sx = scale ? scale[0] : 1;
+  const sy = scale ? scale[1] : 1;
+  const sz = scale ? scale[2] : 1;
+  return new Float32Array([
+    (1 - 2 * (yy + zz)) * sx, (2 * (xy + wz)) * sx,     (2 * (xz - wy)) * sx,     0,
+    (2 * (xy - wz)) * sy,     (1 - 2 * (xx + zz)) * sy, (2 * (yz + wx)) * sy,     0,
+    (2 * (xz + wy)) * sz,     (2 * (yz - wx)) * sz,     (1 - 2 * (xx + yy)) * sz, 0,
+    px,                       py,                       pz,                       1,
+  ]);
+}
+
 function mat4FromPosQuat(pos, q, scale = null) {
   const [w, x, y, z] = q;
   const xx = x * x, yy = y * y, zz = z * z;
@@ -83,6 +112,12 @@ class Go2Renderer {
     this.geoms = [];
     this.stairs = [];
     this.trails = [[], [], [], []];
+    this.trailScratch = new Float32Array(90 * 3);
+    this.prevState = null;
+    this.currState = null;
+    this.currRecvMs = 0;
+    this.packetDtMs = 20;
+    this.lastRenderMs = 0;
 
     // 轨道相机参数 (Z-up)
     this.cam = {
@@ -142,6 +177,7 @@ class Go2Renderer {
       in vec3 vWorld;
       uniform vec4 uColor;
       uniform int uIsFloor;
+      uniform vec2 uFloorOffset;
       out vec4 fragColor;
       void main() {
         if (uIsFloor == 1) {
@@ -149,8 +185,8 @@ class Go2Renderer {
           vec3 c = mix(vec3(0.955, 0.941, 0.910), vec3(0.895, 0.875, 0.825), tile);
           if (abs(vWorld.y) < 0.012 && vWorld.x > 0.0) c = mix(c, vec3(0.145, 0.388, 0.922), 0.7);
           if (abs(vWorld.x) < 0.012 && vWorld.y > 0.0) c = mix(c, vec3(1.0, 0.353, 0.122), 0.7);
-          float dist = length(vWorld.xy);
-          float fade = smoothstep(28.0, 6.0, dist);
+          float dist = length(vWorld.xy - uFloorOffset);
+          float fade = smoothstep(34.0, 8.0, dist);
           vec3 bg = vec3(0.957, 0.945, 0.918);
           fragColor = vec4(mix(bg, c, fade), 1.0);
           return;
@@ -168,6 +204,7 @@ class Go2Renderer {
     this.uModel = this.gl.getUniformLocation(this.progMesh, "uModel");
     this.uColor = this.gl.getUniformLocation(this.progMesh, "uColor");
     this.uIsFloor = this.gl.getUniformLocation(this.progMesh, "uIsFloor");
+    this.uFloorOffset = this.gl.getUniformLocation(this.progMesh, "uFloorOffset");
 
     const vsLine = `#version 300 es
       layout(location=0) in vec3 aPos;
@@ -209,9 +246,9 @@ class Go2Renderer {
   }
 
   _initPrimitives() {
-    // 地板平面
+    // 地板平面 (跟随摄影机按 1m 网格滑动，高速长距离行驶永不出界)
     this.floorMesh = this._uploadMesh(
-      new Float32Array([-30, -30, 0, 30, -30, 0, 30, 30, 0, -30, 30, 0]),
+      new Float32Array([-36, -36, 0, 36, -36, 0, 36, 36, 0, -36, 36, 0]),
       new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]),
       new Uint32Array([0, 1, 2, 0, 2, 3])
     );
@@ -269,15 +306,49 @@ class Go2Renderer {
     }
     this.sphereMesh = this._uploadMesh(new Float32Array(sv), new Float32Array(sn), new Uint32Array(si));
 
-    // 轨迹线缓冲
+    // 轨迹线缓冲 (预分配 90 点 VBO，避免每帧重新分配 GPU 缓冲区)
     const gl = this.gl;
     this.trailVao = gl.createVertexArray();
     this.trailVbo = gl.createBuffer();
     gl.bindVertexArray(this.trailVao);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.trailVbo);
+    gl.bufferData(gl.ARRAY_BUFFER, this.trailScratch.byteLength, gl.DYNAMIC_DRAW);
     gl.enableVertexAttribArray(0);
     gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
     gl.bindVertexArray(null);
+  }
+
+  pushState(msg, nowMs = performance.now()) {
+    const prev = this.currState;
+    let snapped = !prev || !prev.body_poses || !msg.body_poses || prev.body_poses.length !== msg.body_poses.length;
+    if (!snapped && msg.base_pos && prev.base_pos) {
+      const jump = Math.hypot(
+        msg.base_pos[0] - prev.base_pos[0],
+        msg.base_pos[1] - prev.base_pos[1],
+        msg.base_pos[2] - prev.base_pos[2]
+      );
+      if (msg.t < prev.t || jump > 0.6) snapped = true;
+    }
+    if (snapped) {
+      if (prev && msg.t < prev.t) this.clearTrails();
+      this.prevState = msg;
+      this.currState = msg;
+      this.currRecvMs = nowMs;
+      return;
+    }
+    const rawDt = nowMs - this.currRecvMs;
+    if (rawDt >= 5 && rawDt <= 120) {
+      this.packetDtMs = this.packetDtMs * 0.75 + rawDt * 0.25;
+    }
+    this.prevState = prev;
+    this.currState = msg;
+    this.currRecvMs = nowMs;
+  }
+
+  clearStates() {
+    this.prevState = null;
+    this.currState = null;
+    this.clearTrails();
   }
 
   loadMeshesBinary(buf) {
@@ -396,17 +467,37 @@ class Go2Renderer {
     return { w, h, dpr };
   }
 
-  render(state, opts) {
+  render(state, opts, nowMs = performance.now()) {
     const { w, h } = this.resize();
     const gl = this.gl;
     gl.clearColor(0.957, 0.945, 0.918, 1.0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.enable(gl.DEPTH_TEST);
 
-    if (state && this.cam.follow) {
-      this.cam.target[0] += (state.base_pos[0] - this.cam.target[0]) * 0.22;
-      this.cam.target[1] += (state.base_pos[1] - this.cam.target[1]) * 0.22;
-      this.cam.target[2] += (state.base_pos[2] - this.cam.target[2]) * 0.12;
+    const frameDtS = this.lastRenderMs ? Math.min(0.1, Math.max(0.001, (nowMs - this.lastRenderMs) * 0.001)) : 0.016;
+    this.lastRenderMs = nowMs;
+
+    const p0 = this.prevState || state;
+    const p1 = this.currState || state;
+    const alpha = (p0 && p1 && p0 !== p1 && this.packetDtMs > 0)
+      ? Math.max(0, Math.min(1, (nowMs - this.currRecvMs) / this.packetDtMs))
+      : 1;
+
+    let basePos = p1?.base_pos || null;
+    if (p0?.base_pos && p1?.base_pos && alpha < 1) {
+      basePos = [
+        p0.base_pos[0] + (p1.base_pos[0] - p0.base_pos[0]) * alpha,
+        p0.base_pos[1] + (p1.base_pos[1] - p0.base_pos[1]) * alpha,
+        p0.base_pos[2] + (p1.base_pos[2] - p0.base_pos[2]) * alpha,
+      ];
+    }
+
+    if (basePos && this.cam.follow) {
+      const xyFollow = 1 - Math.exp(-frameDtS * 15);
+      const zFollow = 1 - Math.exp(-frameDtS * 8);
+      this.cam.target[0] += (basePos[0] - this.cam.target[0]) * xyFollow;
+      this.cam.target[1] += (basePos[1] - this.cam.target[1]) * xyFollow;
+      this.cam.target[2] += (basePos[2] - this.cam.target[2]) * zFollow;
     }
 
     const { yaw, pitch, dist, target } = this.cam;
@@ -422,9 +513,15 @@ class Go2Renderer {
     gl.useProgram(this.progMesh);
     gl.uniformMatrix4fv(this.uVP, false, vp);
 
-    // 1. 地板
+    // 1. 地板 (按 1m 整格对齐相机，保持棋盘纹对齐并无限延伸)
+    const floorOffX = Math.floor(target[0]);
+    const floorOffY = Math.floor(target[1]);
+    const floorMat = mat4Identity();
+    floorMat[12] = floorOffX;
+    floorMat[13] = floorOffY;
     gl.uniform1i(this.uIsFloor, 1);
-    gl.uniformMatrix4fv(this.uModel, false, mat4Identity());
+    gl.uniform2f(this.uFloorOffset, floorOffX, floorOffY);
+    gl.uniformMatrix4fv(this.uModel, false, floorMat);
     gl.uniform4f(this.uColor, 1, 1, 1, 1);
     gl.bindVertexArray(this.floorMesh.vao);
     gl.drawElements(gl.TRIANGLES, this.floorMesh.count, gl.UNSIGNED_INT, 0);
@@ -440,15 +537,29 @@ class Go2Renderer {
     }
 
     // 3. 机器人模型
-    if (state && state.body_poses && this.meshes.length > 0) {
-      const bodyMats = state.body_poses.map((p) => mat4FromPosQuat([p[0], p[1], p[2]], [p[3], p[4], p[5], p[6]]));
+    let jointAnchors = p1?.joint_anchors || null;
+    if (p1 && p1.body_poses && this.meshes.length > 0) {
+      const b0 = (p0 && p0.body_poses && p0.body_poses.length === p1.body_poses.length) ? p0.body_poses : p1.body_poses;
+      const b1 = p1.body_poses;
+      const bodyMats = b1.map((pose, i) =>
+        alpha < 1 ? mat4FromLerpPosQuat(b0[i], pose, alpha) : mat4FromPosQuat([pose[0], pose[1], pose[2]], [pose[3], pose[4], pose[5], pose[6]])
+      );
+      if (p0?.joint_anchors && p1.joint_anchors && p0.joint_anchors.length === p1.joint_anchors.length && alpha < 1) {
+        jointAnchors = p1.joint_anchors.map((pt, i) => {
+          const q = p0.joint_anchors[i];
+          return [q[0] + (pt[0] - q[0]) * alpha, q[1] + (pt[1] - q[1]) * alpha, q[2] + (pt[2] - q[2]) * alpha];
+        });
+      }
 
       // 蓝影（参考站姿半透明模型）
-      if (opts.showGhost && state.ghost_poses) {
+      if (opts.showGhost && p1.ghost_poses) {
         gl.enable(gl.BLEND);
         gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
         gl.depthMask(false);
-        const ghostMats = state.ghost_poses.map((p) => mat4FromPosQuat([p[0], p[1], p[2]], [p[3], p[4], p[5], p[6]]));
+        const g0 = (p0 && p0.ghost_poses && p0.ghost_poses.length === p1.ghost_poses.length) ? p0.ghost_poses : p1.ghost_poses;
+        const ghostMats = p1.ghost_poses.map((pose, i) =>
+          alpha < 1 ? mat4FromLerpPosQuat(g0[i], pose, alpha) : mat4FromPosQuat([pose[0], pose[1], pose[2]], [pose[3], pose[4], pose[5], pose[6]])
+        );
         for (const g of this.geoms) {
           if (g.group !== 2 || g.mesh_id < 0 || g.mesh_id >= this.meshes.length) continue;
           const m = mat4Mul(ghostMats[g.body_id - 1], g.localMat);
@@ -500,7 +611,7 @@ class Go2Renderer {
       }
 
       // 轨迹线
-      if (opts.showTrail && state.foot_pos) {
+      if (opts.showTrail && p1.foot_pos) {
         gl.useProgram(this.progLine);
         gl.uniformMatrix4fv(this.uLineVP, false, vp);
         const trailColors = [
@@ -510,24 +621,24 @@ class Go2Renderer {
           [0.545, 0.361, 0.965, 0.85],
         ];
         gl.bindVertexArray(this.trailVao);
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.trailVbo);
+        const flat = this.trailScratch;
         for (let leg = 0; leg < 4; leg++) {
           const pts = this.trails[leg];
           if (pts.length < 2) continue;
-          const flat = new Float32Array(pts.length * 3);
           for (let k = 0; k < pts.length; k++) {
             flat[k * 3] = pts[k][0];
             flat[k * 3 + 1] = pts[k][1];
             flat[k * 3 + 2] = pts[k][2] + 0.004;
           }
-          gl.bindBuffer(gl.ARRAY_BUFFER, this.trailVbo);
-          gl.bufferData(gl.ARRAY_BUFFER, flat, gl.DYNAMIC_DRAW);
+          gl.bufferSubData(gl.ARRAY_BUFFER, 0, flat.subarray(0, pts.length * 3));
           gl.uniform4fv(this.uLineColor, trailColors[leg]);
           gl.drawArrays(gl.LINE_STRIP, 0, pts.length);
         }
       }
     }
 
-    return vp;
+    return { vp, jointAnchors };
   }
 
   pushTrail(footPos) {
@@ -562,6 +673,7 @@ const app = {
   cmd: { vx: 0, vy: 0, wz: 0 },
   scopePaused: false,
   scopeBuf: { t: [], vx: [], cmdVx: [], roll: [], pitch: [], q: [], qTgt: [], tau: [] },
+  lastUiMs: 0,
   labelEls: [],
   torqueCells: [],
   detailRows: [],
@@ -784,6 +896,35 @@ function drawLineChart(canvasId, seriesList, xVals, yLabel = "") {
 
 // ---- 摇杆与遥控 ----
 const D1_TURN_HOLD_MS = 160;
+const D1_MOVING_TAP_MS = 140;
+
+function isTranslating() {
+  const keys = app.keysDown;
+  if (["w", "a", "s", "d"].some((k) => keys.has(k))) return true;
+  const p = app.pointerCmd;
+  return Boolean(p && Math.hypot(p.x, p.y) > 0.05);
+}
+
+function syncSpeedControls({ resetValue = false } = {}) {
+  const controls = app.meta.control_config || {};
+  document.getElementById("turnRadius").value = controls.turn_radius ?? 1;
+  document.getElementById("inplaceYawRate").value = isD1() ? app.meta.limits[2] : controls.inplace_yaw_rate ?? 0.8;
+  const speed = document.getElementById("speedLimit");
+  const minSpeed = isD1() ? 0.1 : 0.3;
+  const maxSpeed = isD1() ? app.meta.limits[0] : 2.2;
+  speed.min = minSpeed;
+  speed.max = maxSpeed;
+  speed.step = isD1() ? 0.05 : 0.1;
+  if (resetValue) {
+    speed.value = isD1() ? (maxSpeed >= 1.5 ? 1.2 : Math.min(maxSpeed, 0.45)) : 1.2;
+  } else {
+    const cur = parseFloat(speed.value);
+    const clamped = Number.isFinite(cur) ? Math.max(minSpeed, Math.min(maxSpeed, cur)) : minSpeed;
+    speed.value = Number(clamped.toFixed(2));
+  }
+  document.getElementById("speedLimitVal").textContent = `${Number(speed.value).toFixed(isD1() ? 2 : 1)} m/s`;
+  if (app.active) applyKeyCmd();
+}
 
 function setupControls() {
   const pad = document.getElementById("joyPad");
@@ -792,7 +933,39 @@ function setupControls() {
   const yKnob = document.getElementById("yawKnob");
   let joyPointer = null, yawPointer = null;
   const pendingTurns = new Map();
+  const steerPressedAt = new Map();
+  const steerReleaseTimers = new Map();
   app.pointerCmd = { x: 0, y: 0, yaw: 0 };
+
+  const clearSteerPulses = () => {
+    for (const timer of steerReleaseTimers.values()) clearTimeout(timer);
+    steerReleaseTimers.clear();
+    steerPressedAt.clear();
+  };
+
+  app.pulseMovingSteer = (direction) => {
+    const k = direction > 0 ? "q" : "e";
+    const opp = k === "q" ? "e" : "q";
+    if (steerReleaseTimers.has(opp)) {
+      clearTimeout(steerReleaseTimers.get(opp));
+      steerReleaseTimers.delete(opp);
+    }
+    steerPressedAt.delete(opp);
+    app.keysDown.delete(opp);
+    if (steerReleaseTimers.has(k)) {
+      clearTimeout(steerReleaseTimers.get(k));
+      steerReleaseTimers.delete(k);
+    }
+    steerPressedAt.set(k, performance.now());
+    app.keysDown.add(k);
+    applyKeyCmd();
+    steerReleaseTimers.set(k, setTimeout(() => {
+      steerReleaseTimers.delete(k);
+      steerPressedAt.delete(k);
+      app.keysDown.delete(k);
+      applyKeyCmd();
+    }, D1_MOVING_TAP_MS));
+  };
 
   const endJoy = () => {
     joyPointer = null;
@@ -854,6 +1027,7 @@ function setupControls() {
   app.stopControls = () => {
     for (const {timer} of pendingTurns.values()) clearTimeout(timer);
     pendingTurns.clear();
+    clearSteerPulses();
     app.keysDown.clear();
     joyPointer = null; yawPointer = null;
     app.pointerCmd = { x: 0, y: 0, yaw: 0 };
@@ -883,7 +1057,32 @@ function setupControls() {
     } else if (["w", "a", "s", "d", "q", "e"].includes(k)) {
       e.preventDefault();
       if (isD1() && (k === "q" || k === "e")) {
-        if (e.repeat || pendingTurns.has(k) || app.keysDown.has(k)) return;
+        if (e.repeat) return;
+        const opp = k === "q" ? "e" : "q";
+        if (steerReleaseTimers.has(opp)) {
+          clearTimeout(steerReleaseTimers.get(opp));
+          steerReleaseTimers.delete(opp);
+          app.keysDown.delete(opp);
+        }
+        steerPressedAt.delete(opp);
+        if (steerReleaseTimers.has(k)) {
+          clearTimeout(steerReleaseTimers.get(k));
+          steerReleaseTimers.delete(k);
+        }
+        if (isTranslating()) {
+          // When moving forward/sideways, apply immediate differential steering (no stop/160ms tap freeze).
+          if (pendingTurns.has(k)) {
+            clearTimeout(pendingTurns.get(k).timer);
+            pendingTurns.delete(k);
+          }
+          steerPressedAt.set(k, performance.now());
+          if (!app.keysDown.has(k)) {
+            app.keysDown.add(k);
+            applyKeyCmd();
+          }
+          return;
+        }
+        if (pendingTurns.has(k) || app.keysDown.has(k)) return;
         const deadline = performance.now() + D1_TURN_HOLD_MS;
         const timer = setTimeout(() => {
           if (!pendingTurns.delete(k)) return;
@@ -907,8 +1106,22 @@ function setupControls() {
       pendingTurns.delete(k);
       clearTimeout(pending.timer);
       if (performance.now() < pending.deadline) tapD1Turn(k === "q" ? 1 : -1);
+    } else if (isD1() && (k === "q" || k === "e") && steerPressedAt.has(k)) {
+      e.preventDefault();
+      const heldMs = performance.now() - steerPressedAt.get(k);
+      steerPressedAt.delete(k);
+      if (isTranslating() && heldMs < D1_MOVING_TAP_MS) {
+        const timer = setTimeout(() => {
+          steerReleaseTimers.delete(k);
+          if (app.keysDown.delete(k)) applyKeyCmd();
+        }, D1_MOVING_TAP_MS - heldMs);
+        steerReleaseTimers.set(k, timer);
+      } else if (app.keysDown.delete(k)) {
+        applyKeyCmd();
+      }
     } else if (app.keysDown.delete(k)) {
       e.preventDefault();
+      if (!isTranslating()) clearSteerPulses();
       applyKeyCmd();
     }
   });
@@ -922,7 +1135,12 @@ function setupControls() {
 }
 
 function tapD1Turn(direction) {
-  if (!app.active || !isD1() || !app.state?.running || app.state.mode !== "rl" || app.state.tap_active) return;
+  if (!app.active || !isD1() || !app.state?.running || app.state.mode !== "rl") return;
+  if (isTranslating()) {
+    app.pulseMovingSteer?.(direction);
+    return;
+  }
+  if (app.state.tap_active) return;
   app.stopControls();
   sendWS({action: "tap", direction, angle_deg: 2});
 }
@@ -992,7 +1210,7 @@ function buildRobotDOM() {
   ckSel.disabled = !meta.checkpoints.length;
   const n = meta.joint_names.length;
   document.getElementById("turnKeyHint").textContent = isD1()
-    ? "Q/E 轻点与按钮相同 · 长按持续转向" : "转向 ←左转 / 右转→";
+    ? "静止轻点微转 · 行进中 Q/E 直接平滑变向" : "转向 ←左转 / 右转→";
   document.getElementById("detailTitle").textContent = `${n} 关节实时状态详表`;
   document.getElementById("detailTargetTitle").textContent = isD1() ? "控制目标" : "目标角 (rad)";
   document.getElementById("detailErrorTitle").textContent = isD1() ? "跟踪误差" : "跟踪误差 (rad)";
@@ -1341,38 +1559,42 @@ function updateUI(s) {
     }
   }
 
-  // 示波器采样与绘制
-  if (!app.scopePaused) {
+  recordScopeSample(s);
+  if (!app.scopePaused && document.getElementById("tab-scope").classList.contains("active")) {
     const b = app.scopeBuf;
     const ji = app.selectedJoint >= 0 ? app.selectedJoint : 2;
-    b.t.push(s.t.toFixed(1));
-    b.vx.push(s.vx);
-    b.cmdVx.push(s.cmd[0]);
-    b.roll.push(s.roll);
-    b.pitch.push(s.pitch);
-    b.q.push(targetActual(s, ji));
-    b.qTgt.push(s.q_tgt[ji]);
-    b.tau.push(s.tau[ji]);
-    if (b.t.length > 150) {
-      Object.values(b).forEach((arr) => arr.shift());
-    }
-    if (document.getElementById("tab-scope").classList.contains("active")) {
-      drawLineChart("scopeVel", [
-        { label: "实际 vx", data: b.vx, color: "#2563eb" },
-        { label: "指令 vx", data: b.cmdVx, color: "#ff5a1f" },
-      ], b.t);
-      drawLineChart("scopeAtt", [
-        { label: "Roll", data: b.roll, color: "#2563eb" },
-        { label: "Pitch", data: b.pitch, color: "#0f9f6e" },
-      ], b.t);
-      drawLineChart("scopeJointQ", [
-        { label: `实际 [${ji}]`, data: b.q, color: "#2563eb" },
-        { label: `目标 [${ji}]`, data: b.qTgt, color: "#ff5a1f" },
-      ], b.t);
-      drawLineChart("scopeJointTau", [
-        { label: `tau[${ji}]`, data: b.tau, color: "#e11d48" },
-      ], b.t);
-    }
+    drawLineChart("scopeVel", [
+      { label: "实际 vx", data: b.vx, color: "#2563eb" },
+      { label: "指令 vx", data: b.cmdVx, color: "#ff5a1f" },
+    ], b.t);
+    drawLineChart("scopeAtt", [
+      { label: "Roll", data: b.roll, color: "#2563eb" },
+      { label: "Pitch", data: b.pitch, color: "#0f9f6e" },
+    ], b.t);
+    drawLineChart("scopeJointQ", [
+      { label: `实际 [${ji}]`, data: b.q, color: "#2563eb" },
+      { label: `目标 [${ji}]`, data: b.qTgt, color: "#ff5a1f" },
+    ], b.t);
+    drawLineChart("scopeJointTau", [
+      { label: `tau[${ji}]`, data: b.tau, color: "#e11d48" },
+    ], b.t);
+  }
+}
+
+function recordScopeSample(s) {
+  if (app.scopePaused) return;
+  const b = app.scopeBuf;
+  const ji = app.selectedJoint >= 0 ? app.selectedJoint : 2;
+  b.t.push(s.t.toFixed(1));
+  b.vx.push(s.vx);
+  b.cmdVx.push(s.cmd[0]);
+  b.roll.push(s.roll);
+  b.pitch.push(s.pitch);
+  b.q.push(targetActual(s, ji));
+  b.qTgt.push(s.q_tgt[ji]);
+  b.tau.push(s.tau[ji]);
+  if (b.t.length > 150) {
+    Object.values(b).forEach((arr) => arr.shift());
   }
 }
 
@@ -1391,9 +1613,16 @@ function connectWS() {
     if (app.ws !== ws) return;
     const msg = JSON.parse(ev.data);
     if (msg.type === "state") {
+      const now = performance.now();
       app.state = msg;
-      app.renderer.pushTrail(msg.foot_pos);
-      updateUI(msg);
+      app.renderer.pushState(msg, now);
+      if (app.showTrail) app.renderer.pushTrail(msg.foot_pos);
+      if (now - app.lastUiMs >= 40) {
+        app.lastUiMs = now;
+        updateUI(msg);
+      } else {
+        recordScopeSample(msg);
+      }
     } else if (msg.type === "stairs") {
       const previousStairs = app.renderer.stairs.length;
       app.renderer.stairs = msg.stairs || [];
@@ -1411,6 +1640,7 @@ function connectWS() {
         app.meta.logs = msg.logs || [];
         const logSel = document.getElementById("logSelect");
         logSel.replaceChildren(...app.meta.logs.map((file) => new Option(file, file)));
+        syncSpeedControls({ resetValue: false });
         void loadTrainingLog();
       }
     }
@@ -1425,19 +1655,19 @@ function connectWS() {
   };
 }
 
-function renderLoop() {
+function renderLoop(nowMs) {
   if (app.renderer) {
-    const vp = app.renderer.render(app.state, {
+    const res = app.renderer.render(app.state, {
       showColliders: app.showColliders,
       showGhost: app.showGhost,
       showTrail: app.showTrail,
-    });
-    if (app.state && app.showLabels && vp) {
+    }, nowMs);
+    if (app.showLabels && res?.jointAnchors) {
       const cv = app.renderer.canvas;
       const cw = cv.clientWidth, ch = cv.clientHeight;
-      app.state.joint_anchors.forEach((pt, i) => {
+      res.jointAnchors.forEach((pt, i) => {
         const el = app.labelEls[i];
-        const scr = projectPoint(pt, vp, cw, ch);
+        const scr = projectPoint(pt, res.vp, cw, ch);
         if (!scr) {
           el.style.display = "none";
         } else {
@@ -1464,7 +1694,7 @@ async function activateRobot(robot) {
   app.state = null;
   app.renderer.meshes = [];
   app.renderer.stairs = [];
-  app.renderer.clearTrails();
+  app.renderer.clearStates();
   Object.values(app.scopeBuf).forEach((series) => { series.length = 0; });
   document.getElementById("app").dataset.robot = robot;
   document.getElementById("labelsLayer").replaceChildren();
@@ -1497,15 +1727,7 @@ async function activateRobot(robot) {
     app.renderer.resetCamera(isD1() ? [0, 0, 0.55] : [0, 0, 0.28]);
     if (isD1()) app.renderer.cam.dist = 2.05;
 
-    const controls = app.meta.control_config || {};
-    document.getElementById("turnRadius").value = controls.turn_radius ?? 1;
-    document.getElementById("inplaceYawRate").value = isD1() ? app.meta.limits[2] : controls.inplace_yaw_rate ?? 0.8;
-    const speed = document.getElementById("speedLimit");
-    speed.min = isD1() ? 0.1 : 0.3;
-    speed.max = isD1() ? app.meta.limits[0] : 2.2;
-    speed.step = isD1() ? 0.05 : 0.1;
-    speed.value = isD1() ? 0.45 : 1.2;
-    document.getElementById("speedLimitVal").textContent = `${Number(speed.value).toFixed(isD1() ? 2 : 1)} m/s`;
+    syncSpeedControls({ resetValue: true });
 
     buildRobotDOM();
     app.active = true;

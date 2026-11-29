@@ -27,10 +27,10 @@ import numpy as np
 from PIL import Image, ImageDraw
 import torch
 
-from rl01.env import (EnvCfg, Go2Env, STAIR_STAGES, STAIR_X0, STAIR_TREAD,
+from rl01.go2_02_env import (EnvCfg, Go2Env, STAIR_STAGES, STAIR_X0, STAIR_TREAD,
                       STAIR_HALF_WIDTH, S_QUAT, S_LIN, S_ANG, quat_to_R,
                       build_train_model)
-from rl01.play import load_policy
+from rl01.go2_05_play import load_policy
 
 
 def distribution(values):
