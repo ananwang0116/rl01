@@ -74,16 +74,17 @@ def keyboard_command(keys: str, speed_limit: float, turn_radius: float = 1.0, in
     return [vx, vy, yaw_input * turn_rate_limit(vx, vy, turn_radius, inplace_yaw_rate)]
 
 
-def stairs_geometry(step_h: float, n_steps: int, tread: float) -> list[dict]:
+def stairs_geometry(step_h: float, n_steps: int, tread: float,
+                    top_len: float = STAIR_TOP_LEN, half_width: float = STAIR_HALF_WIDTH) -> list[dict]:
     if step_h <= 0:
         return []
     boxes = []
     for i in range(n_steps):
-        depth = tread + (STAIR_TOP_LEN if i == n_steps - 1 else 0.0)
+        depth = tread + (top_len if i == n_steps - 1 else 0.0)
         half_height = (i + 1) * step_h / 2
         boxes.append({
             "pos": [STAIR_X0 + i * tread + depth / 2, 0.0, half_height],
-            "size": [depth / 2, STAIR_HALF_WIDTH, half_height],
+            "size": [depth / 2, half_width, half_height],
             "rgba": [0.76, 0.63, 0.45, 1.0],
         })
     return boxes

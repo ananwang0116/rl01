@@ -1480,7 +1480,8 @@ function updateUI(s) {
   const policy = s.policy_info || {};
   const heading = document.getElementById("headingStatus");
   heading.textContent = isD1()
-    ? (app.renderer.stairs.length ? "平地策略 · 台阶供仿真测试"
+    ? (app.meta.stairs_policy ? "轮足爬梯 + 全向 · 支持 WASD 上楼"
+      : app.renderer.stairs.length ? "平地策略 · 台阶供仿真测试"
       : app.meta.champ_gait ? "CHAMP 对角步 · 平地试训" : "轮足运控 · 支持点按转向")
     : policy.heading_hold
     ? `航向保持${policy.gait_phase_obs ? " · 步态相位" : ""} · 偏差 ${(s.heading_error || 0).toFixed(1)}°`
@@ -1637,6 +1638,7 @@ function connectWS() {
         app.meta.reverse_limit = msg.reverse_limit;
         app.meta.wheel_speed_limit = msg.wheel_speed_limit;
         app.meta.champ_gait = msg.champ_gait;
+        app.meta.stairs_policy = Boolean(msg.stairs_policy);
         app.meta.logs = msg.logs || [];
         const logSel = document.getElementById("logSelect");
         logSel.replaceChildren(...app.meta.logs.map((file) => new Option(file, file)));

@@ -11,12 +11,29 @@ import torch
 from websockets.exceptions import ConnectionClosed
 
 from rl01.d1_01_flat_pilot_env import JOINT_NAMES, N_ACT, STATE
-from rl01.d1_03_omni_env import OmniEnv, build_model
-from rl01.d1_04_train_omni import load_policy
+from rl01.d1_03_omni_env import OmniEnv as FlatOmniEnv, build_model as build_flat_model
+from rl01.d1_04_train_omni import load_policy as load_flat_policy
+from rl01.d1_06_stairs_env import OmniEnv as StairsEnv, build_model as build_stairs_model
+from rl01.d1_07_train_stairs import load_policy as load_stairs_policy
 
 ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_CHECKPOINT = Path("runs/d1_omni_v12_s3/model_500.pt")
+DEFAULT_CHECKPOINT = Path("runs/d1_stairs_v7_05/model_500.pt")
 DIRECTIONS = {"front": (1., 0.), "back": (-1., 0.), "left": (0., 1.), "right": (0., -1.)}
+
+
+def load_preview_policy(path):
+    meta = torch.load(path, map_location="cpu", weights_only=True)
+    if meta.get("env", {}).get("stairs", False):
+        return load_stairs_policy(path)
+    return load_flat_policy(path)
+
+
+def preview_env_cls(cfg):
+    return StairsEnv if getattr(cfg, "stairs", False) else FlatOmniEnv
+
+
+def preview_build_model(cfg, **kwargs):
+    return (build_stairs_model if getattr(cfg, "stairs", False) else build_flat_model)(**kwargs)
 
 
 def scan_d1_checkpoints(root=ROOT) -> list[str]:
@@ -51,8 +68,8 @@ class D1Preview:
             ckpt = self.resolve_checkpoint()
             if ckpt is None:
                 raise FileNotFoundError("No D1 Max checkpoint found under runs/")
-            actor, cfg = load_policy(ckpt)
-            model = build_model(visual=True)
+            actor, cfg = load_preview_policy(ckpt)
+            model = preview_build_model(cfg, visual=True)
             meshes = self.pack_meshes(model)
             self.actor, self.cfg, self.meshes = actor, cfg, meshes
             self.geoms = self.extract_geoms(model)
@@ -64,7 +81,7 @@ class D1Preview:
             runs_root = (self.root / "runs").resolve()
             if runs_root not in target.parents or target.suffix != ".pt" or not target.is_file():
                 return {"ok": False, "error": f"Invalid checkpoint: {rel_path}"}
-            actor, cfg = load_policy(target)
+            actor, cfg = load_preview_policy(target)
             self.checkpoint = target
             self.actor = actor
             self.cfg = cfg
@@ -75,6 +92,7 @@ class D1Preview:
                 "reverse_limit": cfg.max_reverse or cfg.max_speed,
                 "wheel_speed_limit": cfg.wheel_speed_limit,
                 "champ_gait": cfg.champ_gait,
+                "stairs_policy": bool(getattr(cfg, "stairs", False)),
                 "logs": ["metrics.csv"] if target.with_name("metrics.csv").is_file() else [],
             }
         except Exception as exc:
@@ -103,6 +121,7 @@ class D1Preview:
             "reverse_limit": self.cfg.max_reverse or self.cfg.max_speed,
             "wheel_speed_limit": self.cfg.wheel_speed_limit,
             "champ_gait": self.cfg.champ_gait,
+            "stairs_policy": bool(getattr(self.cfg, "stairs", False)),
         }
 
     def training_metrics(self):
@@ -147,7 +166,7 @@ class D1Session:
         self.visual = preview.model
         self.data = mujoco.MjData(self.visual)
         self.ghost = mujoco.MjData(self.visual)
-        self.env = OmniEnv(1, preview.cfg, training=False)
+        self.env = preview_env_cls(preview.cfg)(1, preview.cfg, training=False)
         self.limits = np.array([preview.cfg.max_speed, preview.cfg.max_lateral, preview.cfg.max_yaw])
         self.lower_limits = -self.limits.copy()
         if preview.cfg.max_reverse is not None:
@@ -199,8 +218,9 @@ class D1Session:
         if kind not in ("flat", "stairs"):
             return None
         h, count, tread = float(np.clip(h, 2, 25)), int(np.clip(count, 1, 30)), float(np.clip(tread, 15, 50))
-        boxes = self.stairs_geometry(h / 100 if kind == "stairs" else 0., count, tread / 100)
-        env = OmniEnv(1, self.cfg, training=False, world_boxes=boxes)
+        boxes = self.stairs_geometry(h / 100 if kind == "stairs" else 0., count, tread / 100,
+                                     top_len=3.0, half_width=0.70)
+        env = preview_env_cls(self.cfg)(1, self.cfg, training=False, world_boxes=boxes)
         self.env.close()
         self.env = env
         self.stairs = boxes
@@ -277,7 +297,7 @@ class D1Session:
                 self.lower_limits = -self.limits.copy()
                 if self.cfg.max_reverse is not None:
                     self.lower_limits[0] = -self.cfg.max_reverse
-                new_env = OmniEnv(1, self.cfg, training=False, world_boxes=self.stairs)
+                new_env = preview_env_cls(self.cfg)(1, self.cfg, training=False, world_boxes=self.stairs)
                 self.env.close()
                 self.env = new_env
                 self.reset()
@@ -393,11 +413,16 @@ class D1Session:
                 mix = .5 - .5 * np.cos(np.pi * self.posture_elapsed / self.posture_duration)
                 target = (1 - mix) * self.posture_start + mix * target
         _, _, info = self.env.step(action, control_targets=target, external_wrench=self.external_wrench())
-        self.pending_reset = self.mode == "rl" and bool(info["fall"][0])
+        centers = self.env.sensors[0, -1, self.env.wheel_sensor:self.env.wheel_sensor + 28].reshape(4, 7)
+        floor = np.array([self.ground_height(x, y) for x, y in centers[:, :2]])
+        if self.stairs:
+            rel_h = float(info["height"][0] - floor.mean())
+            fell = (not np.isfinite(self.env.state[0]).all()) or (rel_h < 0.30) or (float(info["tilt"][0]) > 1.05)
+        else:
+            fell = bool(info["fall"][0])
+        self.pending_reset = self.mode == "rl" and fell
         self.falls += int(self.pending_reset)
         if self.env.tap_remaining[0] > 0 or self.tap_steps:
-            centers = self.env.sensors[0, -1, self.env.wheel_sensor:].reshape(4, 7)
-            floor = np.array([self.ground_height(x, y) for x, y in centers[:, :2]])
             self.peak_lift = max(self.peak_lift, float((info["clearance"][0] - floor).max() * 1000))
 
     def external_wrench(self):
