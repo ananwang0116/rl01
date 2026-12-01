@@ -1,0 +1,1 @@
+43990	1583902	.venv/bin/python web/server.py --port 8807 --d1-checkpoint runs/d1_stairs_v18_v15_1024_025/model_400.pt

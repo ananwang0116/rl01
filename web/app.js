@@ -320,7 +320,7 @@ class Go2Renderer {
 
   pushState(msg, nowMs = performance.now()) {
     const prev = this.currState;
-    let snapped = !prev || !prev.body_poses || !msg.body_poses || prev.body_poses.length !== msg.body_poses.length;
+    let snapped = msg.paused || !prev || !prev.body_poses || !msg.body_poses || prev.body_poses.length !== msg.body_poses.length;
     if (!snapped && msg.base_pos && prev.base_pos) {
       const jump = Math.hypot(
         msg.base_pos[0] - prev.base_pos[0],
@@ -667,7 +667,7 @@ const app = {
   renderer: null,
   selectedJoint: -1,
   showColliders: false,
-  showLabels: true,
+  showLabels: false,
   showGhost: false,
   showTrail: true,
   cmd: { vx: 0, vy: 0, wz: 0 },
@@ -916,7 +916,8 @@ function syncSpeedControls({ resetValue = false } = {}) {
   speed.max = maxSpeed;
   speed.step = isD1() ? 0.05 : 0.1;
   if (resetValue) {
-    speed.value = isD1() ? (maxSpeed >= 1.5 ? 1.2 : Math.min(maxSpeed, 0.45)) : 1.2;
+    const defaultD1Speed = maxSpeed >= 1.5 ? 1.2 : Math.min(maxSpeed, 0.45);
+    speed.value = isD1() ? (app.meta.stair_fixed_vx ?? defaultD1Speed) : 1.2;
   } else {
     const cur = parseFloat(speed.value);
     const clamped = Number.isFinite(cur) ? Math.max(minSpeed, Math.min(maxSpeed, cur)) : minSpeed;
@@ -1306,6 +1307,9 @@ function buildStaticDOM() {
   document.getElementById("btnDisconnect").addEventListener("click", () => sendWS({ action: "connect", running: false }));
   document.getElementById("btnStandby").addEventListener("click", () => sendWS({ action: "mode", mode: "standby" }));
   document.getElementById("btnRL").addEventListener("click", () => sendWS({ action: "mode", mode: "rl" }));
+  document.getElementById("btnPause").addEventListener("click", () => {
+    sendWS({ action: "pause", paused: !app.state?.paused });
+  });
   document.getElementById("btnReset").addEventListener("click", () => {
     app.stopControls?.();
     app.renderer.clearTrails();
@@ -1332,7 +1336,7 @@ function buildStaticDOM() {
   });
   document.getElementById("chkLabels").addEventListener("change", (e) => {
     app.showLabels = e.target.checked;
-    labelsLayer.style.display = app.showLabels ? "block" : "none";
+    labelsLayer.hidden = !app.showLabels;
   });
   document.getElementById("chkGhost").addEventListener("change", (e) => { app.showGhost = e.target.checked; });
   document.getElementById("chkTrail").addEventListener("change", (e) => { app.showTrail = e.target.checked; });
@@ -1463,8 +1467,13 @@ function updateUI(s) {
   // 状态标签
   const modeLabel = { standby: "站立/单机", rl: "RL 运控", relax: "松电机", estop: "急停" }[s.mode] || s.mode;
   const pillConn = document.getElementById("pillConn");
-  pillConn.textContent = s.running ? "仿真已连接" : "仿真已暂停";
-  pillConn.className = `pill ${s.running ? "pill-green" : "pill-orange"}`;
+  const advancing = s.running && !s.paused;
+  pillConn.textContent = advancing ? "仿真已连接" : "仿真已暂停";
+  pillConn.className = `pill ${advancing ? "pill-green" : "pill-orange"}`;
+  const pause = document.getElementById("btnPause");
+  pause.disabled = !s.running;
+  pause.textContent = s.paused ? "▶ 继续" : "⏸ 暂停";
+  pause.setAttribute("aria-pressed", String(Boolean(s.paused)));
 
   const pillMode = document.getElementById("pillMode");
   pillMode.textContent = `模式 ${modeLabel}`;
@@ -1583,7 +1592,7 @@ function updateUI(s) {
 }
 
 function recordScopeSample(s) {
-  if (app.scopePaused) return;
+  if (app.scopePaused || s.paused) return;
   const b = app.scopeBuf;
   const ji = app.selectedJoint >= 0 ? app.selectedJoint : 2;
   b.t.push(s.t.toFixed(1));
@@ -1617,7 +1626,7 @@ function connectWS() {
       const now = performance.now();
       app.state = msg;
       app.renderer.pushState(msg, now);
-      if (app.showTrail) app.renderer.pushTrail(msg.foot_pos);
+      if (app.showTrail && !msg.paused) app.renderer.pushTrail(msg.foot_pos);
       if (now - app.lastUiMs >= 40) {
         app.lastUiMs = now;
         updateUI(msg);
@@ -1639,10 +1648,11 @@ function connectWS() {
         app.meta.wheel_speed_limit = msg.wheel_speed_limit;
         app.meta.champ_gait = msg.champ_gait;
         app.meta.stairs_policy = Boolean(msg.stairs_policy);
+        app.meta.stair_fixed_vx = msg.stair_fixed_vx;
         app.meta.logs = msg.logs || [];
         const logSel = document.getElementById("logSelect");
         logSel.replaceChildren(...app.meta.logs.map((file) => new Option(file, file)));
-        syncSpeedControls({ resetValue: false });
+        syncSpeedControls({ resetValue: Number.isFinite(msg.stair_fixed_vx) });
         void loadTrainingLog();
       }
     }
@@ -1650,6 +1660,7 @@ function connectWS() {
   ws.onclose = () => {
     if (app.ws !== ws) return;
     app.ws = null;
+    document.getElementById("btnPause").disabled = true;
     app.stopControls?.();
     document.getElementById("pillConn").textContent = "连接断开，重连中...";
     document.getElementById("pillConn").className = "pill pill-red";
@@ -1694,6 +1705,7 @@ async function activateRobot(robot) {
   ws?.close();
   app.robot = robot;
   app.state = null;
+  document.getElementById("btnPause").disabled = true;
   app.renderer.meshes = [];
   app.renderer.stairs = [];
   app.renderer.clearStates();

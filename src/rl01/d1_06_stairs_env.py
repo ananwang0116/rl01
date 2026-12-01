@@ -17,6 +17,8 @@ STAIR_MAX_STEPS = 20
 STAIR_PAIRS = np.array(((0, 3), (1, 2)))
 ENTRY_PAIR_SECONDS = 1.00
 ENTRY_TRANSFER_FRACTION = 0.36
+# The simulator consumes tread contacts from the previous control step.
+SECOND_STEP_FOLLOW_DELAY = 0.10
 TRIPOD_FOLLOW_PREP_SECONDS = 0.10
 TRIPOD_LEAD_SWING_SECONDS = 0.15
 # FBL, FAR, RBL, RAR. -1 holds position; 0 advances along the approach floor.
@@ -24,6 +26,23 @@ TRIPOD_ENTRY_LEVELS = np.array(((-1, 2, 0, -1), (2, -1, -1, 1), (-1, 3, 1, -1)))
 TRIPOD_ENTRY_PAIR = np.array((1, 0, 1))
 TRIPOD_ENTRY_SECONDS = np.array((0.82, 0.84, 0.76))
 TRIPOD_RBL_SWING_FRACTION = 0.52
+TRIPOD_FLOOR_STEP_CLEARANCE = 0.008
+TRIPOD_FLOOR_STEP_FRACTION = 0.72
+TRIPOD_REAR_ALIGN_TOLERANCE = 0.06
+TRIPOD_MAX_PITCH_TRIM = 0.026
+TRIPOD_SWING_REFERENCE_WEIGHT = 0.82
+STAIR_PITCH_RATE = 0.48  # rad/s
+REAR_RECOVERY_SECONDS = 0.65
+REAR_RECOVERY_FLEX = np.radians(12.0)
+REAR_RECOVERY_RATE = 6.0  # rad/s
+REAR_STANCE_RATE = 7.0  # rad/s
+REAR_STANCE_FLEX_ALLOWANCE = np.radians(22.0)
+REAR_ENTRY_MIN_FLEX = np.radians(12.0)
+STAIR_REAR_KNEE_MIN = np.radians(90.0)
+STAIR_REAR_KNEE_MAX = np.radians(160.0)
+STAIR_FRONT_THIGH_MIN = np.radians(30.0)
+STAIR_JOINT_LIMIT_MARGIN = np.radians(3.0)
+STAIR_REAR_HIP_DROP = 0.03
 N_STAIR_CRITIC_EXTRA = 19  # 15 terrain heights + climb_blend + mount_active + last_push_xy(2)
 # Monotonic stair curriculum (never drops riser height when increasing step count).
 D1_STAIR_STAGES = (
@@ -63,6 +82,10 @@ class OmniConfig:
     stairs: bool = False
     flat_frac: float = 0.35
     stair_all_stages: bool = False
+    stair_sample_stages: tuple[int, ...] = ()
+    stair_follow_bonus: float = 0.0
+    stair_rear_prep_weight: float = 0.0
+    stair_pitch_reward_weight: float = 0.0
     stair_mix_prev: float = 0.30
     stair_top: float = 4.0
     stair_top_steps: int = 50
@@ -79,7 +102,10 @@ class OmniConfig:
     stair_contact_entry: bool = False
     stair_diagonal_entry: bool = False
     stair_tripod_entry: bool = False
+    stair_policy_front_after_first: bool = False
+    stair_policy_rear_after_first: bool = False
     stair_fixed_vx: float | None = None
+    stair_stop_prob: float = 0.0
     flat_episode_s: float = 10.0
     obs_taps: tuple[int, ...] = (0,)
 
@@ -128,8 +154,22 @@ def rot180_obs(obs):
 
 def build_model(visual, *, world_boxes=(), exclude_hip_base=False,
                 stair_stage=None, stair_top=3.0, add_stair_sensors=False,
-                stair_shape=None):
+                stair_shape=None, tread_depth=STAIR_TREAD, wheel_width=None, wheel_diameter=None):
     spec = mujoco.MjSpec.from_file(str(D1_MAX_SCENE))
+    if wheel_width is not None:
+        for leg in LEGS:
+            wheel = spec.geom(f"{leg}_FOOT_LINK_collision")
+            half_width = wheel_width / 2
+            if visual:
+                spec.mesh(f"{leg}_FOOT_LINK").scale[1] *= half_width / wheel.size[1]
+            wheel.size[1] = half_width
+    if wheel_diameter is not None:
+        for leg in LEGS:
+            wheel = spec.geom(f"{leg}_FOOT_LINK_collision")
+            radius = wheel_diameter / 2
+            if visual:
+                spec.mesh(f"{leg}_FOOT_LINK").scale[::2] *= radius / wheel.size[0]
+            wheel.size[0] = radius
     if not visual:
         for geom in list(spec.geoms):
             if geom.type == mujoco.mjtGeom.mjGEOM_MESH:
@@ -145,9 +185,9 @@ def build_model(visual, *, world_boxes=(), exclude_hip_base=False,
         h, n = stair_shape or ((0.05, 0) if stair_stage == -1 else D1_STAIR_STAGES[stair_stage])
         for i in range(STAIR_MAX_STEPS):
             active = i < n
-            depth = STAIR_TREAD + (stair_top if i == n - 1 else 0.0) if active else 0.10
+            depth = tread_depth + (stair_top if i == n - 1 else 0.0) if active else 0.10
             height = (i + 1) * h if active else 0.05
-            x = STAIR_X0 + i * STAIR_TREAD + depth / 2 if active else 100.0 + i
+            x = STAIR_X0 + i * tread_depth + depth / 2 if active else 100.0 + i
             spec.worldbody.add_geom(
                 name=f"stair{i}", type=mujoco.mjtGeom.mjGEOM_BOX,
                 pos=[x, 0.0, height / 2], size=[depth / 2, STAIR_HALF_WIDTH, height / 2],
@@ -169,7 +209,8 @@ def build_model(visual, *, world_boxes=(), exclude_hip_base=False,
             spec.body(f"{leg}_FOOT_LINK").add_site(
                 name=f"{leg}_touch_site", type=mujoco.mjtGeom.mjGEOM_CYLINDER,
                 pos=[0.0, side_y, 0.0], quat=[0.7071067811865475, -0.7071067811865475, 0.0, 0.0],
-                size=[0.104, 0.030, 0.0],
+                size=[0.104 if wheel_diameter is None else wheel_diameter / 2 + 0.008,
+                      0.030 if wheel_width is None else wheel_width / 2 + 0.007, 0.0],
             )
             spec.add_sensor(name=f"{leg}_touch", type=mujoco.mjtSensor.mjSENS_TOUCH,
                             objtype=mujoco.mjtObj.mjOBJ_SITE, objname=f"{leg}_touch_site")
@@ -187,10 +228,15 @@ class OmniEnv:
             raise ValueError("stair_diagonal_entry requires contact-driven stair entry and wheel braking")
         if self.cfg.stair_tripod_entry and not self.cfg.stair_diagonal_entry:
             raise ValueError("stair_tripod_entry requires stair_diagonal_entry")
+        if self.cfg.stair_policy_front_after_first and not self.cfg.stair_tripod_entry:
+            raise ValueError("stair_policy_front_after_first requires stair_tripod_entry")
+        if self.cfg.stair_policy_rear_after_first and not self.cfg.stair_policy_front_after_first:
+            raise ValueError("stair_policy_rear_after_first requires stair_policy_front_after_first")
         self.training = training
         self.n = num_envs
         self.rng = np.random.default_rng(seed)
         self.has_stair_sensors = bool(self.cfg.stairs and (training or stair_stage is not None))
+        preview_touch = self.cfg.stair_tripod_entry and bool(world_boxes)
         self.stair_stages = D1_STAIR_STAGES
         if stair_shape is not None:
             if not self.has_stair_sensors or stair_stage is None or not 0 <= stair_stage < len(D1_STAIR_STAGES):
@@ -220,7 +266,8 @@ class OmniEnv:
         else:
             self.stage_models = []
             self.flat_model = None
-            self.model = model = build_model(visual, world_boxes=world_boxes, exclude_hip_base=self.cfg.twist_turn)
+            self.model = model = build_model(visual, world_boxes=world_boxes, exclude_hip_base=self.cfg.twist_turn,
+                                             add_stair_sensors=preview_touch)
             self.stage = 0
             self.is_flat = np.full(num_envs, len(world_boxes) == 0, dtype=bool)
         self.dt = model.opt.timestep * DECIMATION
@@ -237,6 +284,18 @@ class OmniEnv:
             self.knee_thigh_length = -knee[:, 2]
             back = model.geom("BASE_LINK_collision")
             self.stair_back_z = back.pos[2] + back.size[2]
+            if self.cfg.stair_policy_rear_after_first:
+                shank = np.array([model.body(f"{leg}_FOOT_LINK").pos for leg in LEGS[2:]])
+                thigh = knee[2:]
+                self.rear_knee_planar = thigh[:, 2] * shank[:, 2]
+                self.rear_knee_lateral = thigh[:, 1] * shank[:, 1]
+                self.rear_knee_norm = np.linalg.norm(thigh, axis=1) * np.linalg.norm(shank, axis=1)
+                self.front_thigh_x_scale = -knee[:2, 2] / np.linalg.norm(knee[:2], axis=1)
+                self.rear_hip_base_point = (abad[2:] + hip[2:]).mean(axis=0)
+                self.rear_knee_min_flex = self._rear_flex_for_angle(STAIR_REAR_KNEE_MAX - STAIR_JOINT_LIMIT_MARGIN)
+                self.rear_knee_max_flex = self._rear_flex_for_angle(STAIR_REAR_KNEE_MIN + STAIR_JOINT_LIMIT_MARGIN)
+                self.front_hip_max = np.arcsin(np.cos(STAIR_FRONT_THIGH_MIN + STAIR_JOINT_LIMIT_MARGIN)
+                                               / self.front_thigh_x_scale)
         self.act_ids = np.array([model.actuator(name).id for name in JOINT_NAMES])
         joints = np.array([model.joint(name).id for name in JOINT_NAMES])
         if not np.array_equal(model.actuator_trnid[self.act_ids, 0], joints):
@@ -256,11 +315,30 @@ class OmniEnv:
         stair_geoms = [model.geom(f"stair{i}").id for i in range(STAIR_MAX_STEPS)] if self.has_stair_sensors else []
         self.friction_geoms = [model.geom("floor").id, *wheel_geoms, *stair_geoms]
         self.wheel_sensor = model.sensor(f"{LEGS[0]}_center").adr.item()
-        self.touch_sensor = model.sensor(f"{LEGS[0]}_touch").adr.item() if self.has_stair_sensors else -1
+        self.touch_sensor = model.sensor(f"{LEGS[0]}_touch").adr.item() if self.has_stair_sensors or preview_touch else -1
         self.knee_sensor = model.sensor(f"{LEGS[0]}_knee_pos").adr.item() if self.has_stair_sensors else -1
 
         self.home_ctrl = model.key("home").ctrl.copy()
         self.home_leg_q = model.key("home").qpos[self.q_idx - 1].copy()
+        if self.cfg.stair_policy_rear_after_first:
+            legs = joints[self.leg_actions].reshape(4, 3)
+            self.stair_limited_joints = np.r_[legs[:2, 1], legs[2:, 2]]
+            self.stair_limited_q_idx = 1 + model.jnt_qposadr[self.stair_limited_joints]
+            original = model.jnt_range[self.stair_limited_joints]
+            early = original.copy()
+            late = original.copy()
+            early[:2, 0] = late[:2, 0] = -self.front_hip_max
+            early[:2, 1] = late[:2, 1] = self.front_hip_max
+            rear_sign = np.sign(self.home_leg_q.reshape(4, 3)[2:, 2])
+            rear_negative = rear_sign < 0
+            for row, negative in enumerate(rear_negative, start=2):
+                inner = row - 2
+                extension_side = int(negative)
+                early[row, extension_side] = late[row, extension_side] = rear_sign[inner] * self.rear_knee_min_flex[inner]
+                early[row, 1 - extension_side] = rear_sign[inner] * self.rear_knee_max_flex[inner]
+            self.stair_joint_ranges = np.stack((original, early, late))
+            self.stair_joint_solref = model.jnt_solref[self.stair_limited_joints].copy()
+            self.stair_limit_mode = np.zeros(num_envs, dtype=np.int8)
         self.const_data = data = mujoco.MjData(model)
         mujoco.mj_resetDataKeyframe(model, data, model.key("home").id)
         mujoco.mj_forward(model, data)
@@ -309,6 +387,19 @@ class OmniEnv:
         self.env_stage = np.full(num_envs, self.stage, dtype=int)
         self.climb_active = np.zeros(num_envs, dtype=bool)
         self.climb_blend = np.zeros(num_envs)
+        self.stair_pitch_treads = np.zeros((num_envs, 2), dtype=bool)
+        self.stair_pitch_rise = np.zeros(num_envs)
+        self.stair_pitch_reference = np.zeros(num_envs)
+        self.stair_pitch_blend = np.zeros(num_envs)
+        self.front_policy_age = np.full(num_envs, -1.0)
+        self.stair_policy_anchor = np.zeros((num_envs, 12))
+        self.stair_filtered_action = np.zeros((num_envs, 12))
+        self.stair_hold_target = np.zeros((num_envs, 12))
+        self.stair_hold_blend = np.zeros(num_envs)
+        self.stair_was_moving = np.ones(num_envs, dtype=bool)
+        self.wheel_air_steps = np.zeros((num_envs, 4), dtype=int)
+        self.first_tread_rear_hip_z = np.zeros(num_envs)
+        self.front_third_contact_steps = np.zeros((num_envs, 2), dtype=int)
         self.mount_timer = np.zeros(num_envs)
         self.post_mount_t = np.zeros(num_envs)
         self.mount_end_dx = np.zeros((num_envs, 4))
@@ -324,6 +415,11 @@ class OmniEnv:
         self.entry_half = np.zeros(num_envs, dtype=int)
         self.entry_age = np.zeros(num_envs)
         self.entry_stable = np.zeros(num_envs, dtype=int)
+        self.entry_follow_at = np.full(num_envs, np.inf)
+        self.rear_recovery_t = np.zeros(num_envs)
+        self.rear_recovery_knee = np.zeros((num_envs, 2))
+        self.rear_entry_knee = np.zeros((num_envs, 2))
+        self.rear_entry_hip = np.zeros(num_envs)
         self.entry_forward = np.zeros((num_envs, 2))
         self.entry_edge = np.zeros(num_envs)
         self.entry_ground = np.zeros(num_envs)
@@ -364,6 +460,13 @@ class OmniEnv:
         self._twist_grid, self._twist_q_lut, self._twist_foot_lut = (
             self._build_twist_table(model, wheel_geoms) if self.cfg.twist_turn else (None, None, None)
         )
+        if self.cfg.stair_policy_rear_after_first:
+            c_neutral = self.champ_ik.home_center.copy()
+            c_neutral[:2, 0] += -0.03
+            c_neutral[2:, 0] += -0.03
+            c_neutral[:2, 2] += 0.05
+            c_neutral[2:, 2] += 0.05
+            self.stair_policy_neutral = (self.champ_ik.solve(c_neutral[None])[0] + self.champ_ik.home_correction).reshape(12)
         self.reset(np.arange(num_envs))
 
     def _build_twist_table(self, model, wheel_geoms):
@@ -470,12 +573,21 @@ class OmniEnv:
     def _sample_stair_commands(self, ids):
         n = len(ids)
         if self.cfg.stair_fixed_vx is not None:
+            is_init = self.age[ids] == 0
+            was_stopped = (np.linalg.norm(self.command[ids], axis=1) < 0.03) & ~is_init
+            can_stop = (
+                (~is_init)
+                & (~was_stopped)
+                & (self.front_policy_age[ids] >= 0.0)
+                & (self.rng.random(n) < self.cfg.stair_stop_prob)
+            )
             commands = np.zeros((n, 3))
-            commands[:, 0] = float(self.cfg.stair_fixed_vx)
+            commands[~can_stop, 0] = float(self.cfg.stair_fixed_vx)
+            duration = np.where(can_stop, self.rng.uniform(1.0, 1.8, n), self.rng.uniform(2.2, 3.5, n))
             self.pending_stop[ids] = False
             self.pending_straight[ids] = False
             self.command[ids] = commands
-            self.command_left[ids] = np.maximum(1, np.rint(3.0 / self.dt)).astype(int)
+            self.command_left[ids] = np.maximum(1, np.rint(duration / self.dt)).astype(int)
             self.command_age[ids] = 0
             return
         commands = np.zeros((n, 3))
@@ -879,6 +991,9 @@ class OmniEnv:
             self.flat_settle_t[tp] = 0.0
 
         self.post_mount_t[:] = np.maximum(0.0, self.post_mount_t - self.dt)
+        self.rear_recovery_t[:] = np.maximum(0.0, self.rear_recovery_t - self.dt)
+        if self.cfg.stair_policy_front_after_first:
+            np.add(self.front_policy_age, self.dt, out=self.front_policy_age, where=self.front_policy_age >= 0.0)
         if self.cfg.stair_diagonal_entry:
             self._update_entry_pairs(wheel_frames)
         was_mounting = self.mount_timer > 0.0
@@ -939,6 +1054,9 @@ class OmniEnv:
                                 abort = missed & self.mount_retry
                                 self.mount_timer[abort] = 0.0
                                 self.climb_active[abort] = False
+                                self.rear_recovery_t[abort] = REAR_RECOVERY_SECONDS
+                                knees = self.q_idx.reshape(4, 3)[2:, 2]
+                                self.rear_recovery_knee[abort] = np.abs(self.state[np.ix_(np.flatnonzero(abort), knees)])
                                 was_mounting[abort] = False
                                 missed &= ~abort
                             retry = np.flatnonzero(missed)
@@ -974,10 +1092,23 @@ class OmniEnv:
                 self.post_mount_rar[md] = self.cfg.stair_lock_wheels and not self.cfg.stair_contact_entry
                 self.phase[md] = np.where(self.mount_next_pair[md] == 1, 0.51, 0.01)
                 self.was_moving[md] = True
+                if self.cfg.stair_policy_front_after_first:
+                    self.stair_policy_anchor[md] = self.ctrl[np.ix_(md, self.leg_ids)]
+                    self.front_policy_age[md] = 0.0
+                    if self.cfg.stair_policy_rear_after_first:
+                        self.first_tread_rear_hip_z[md] = self._rear_hip_height(md)
+                        self.stair_filtered_action[md] = 0.0
+                        self.stair_hold_target[md] = self.stair_policy_anchor[md]
+                        self.stair_hold_blend[md] = 0.0
+                        self.stair_was_moving[md] = True
+                        self.wheel_air_steps[md] = 0
                 if self.cfg.stair_tripod_entry:
                     self.post_mount_t[md] = 0.0
-                    self.entry_half[md] = 1
-                    self._start_entry_pair(md, wheel_frames)
+                    if self.cfg.stair_policy_rear_after_first:
+                        self.entry_half[md] = 0
+                    else:
+                        self.entry_half[md] = 1
+                        self._start_entry_pair(md, wheel_frames)
 
         # Exit climbing mode ONLY while moving forward on level landing for 0.35 s (never exits when stopped mid-stair).
         climbing_post_mount = self.climb_active & (self.mount_timer <= 0.0) & (self.entry_half == 0)
@@ -1001,6 +1132,34 @@ class OmniEnv:
             np.minimum(1.0, self.climb_blend + self.dt / 0.10),
             np.maximum(0.0, self.climb_blend - self.dt / 0.35),
         )
+        self.front_policy_age[self.climb_blend <= 0.0] = -1.0
+        if self.cfg.stair_tripod_entry and self.touch_sensor >= 0:
+            front = wheel_frames[:, :2, :3]
+            forward_x = np.einsum("nki,ni->nk", front[:, :, :2], self.entry_forward)
+            touch = self.sensors[:, -1, self.touch_sensor:self.touch_sensor + 2] > 1.0
+            if self.cfg.stair_policy_rear_after_first:
+                # Use the same tread contact in training and on custom WebLab stairs.
+                third_z = self.entry_ground + 3 * self.mount_step1_h
+                third = (touch & (forward_x >= self.entry_edge[:, None] + 2 * STAIR_TREAD)
+                         & (forward_x < self.entry_edge[:, None] + 3 * STAIR_TREAD)
+                         & (np.abs(front[:, :, 2] - third_z[:, None]) < 0.035)
+                         & (self.front_policy_age >= 0.0)[:, None])
+                steps = self.front_third_contact_steps
+                steps[:] = np.where(steps >= 3, 3, np.where(third, steps + 1, 0))
+                steps[self.front_policy_age < 0.0] = 0
+            on_tread = touch & (forward_x >= self.entry_edge[:, None]) & (front[:, :, 2] > self.entry_ground[:, None] + 0.035)
+            self.stair_pitch_treads[:] = self.climb_active[:, None] & (self.stair_pitch_treads | on_tread)
+            rise = np.where(on_tread, front[:, :, 2] - self.entry_ground[:, None], 0.0).max(axis=1)
+            self.stair_pitch_rise[:] = np.where(self.climb_active, np.maximum(self.stair_pitch_rise, rise), 0.0)
+            slope_pitch = np.arctan2(self.mount_step1_h, STAIR_TREAD)
+            supported_pitch = np.arctan2(self.stair_pitch_rise, 0.50)
+            pitch_goal = np.minimum(slope_pitch, supported_pitch)
+            self.stair_pitch_reference += np.clip(pitch_goal - self.stair_pitch_reference,
+                                                 -STAIR_PITCH_RATE * self.dt, STAIR_PITCH_RATE * self.dt)
+            first_complete = self.stair_pitch_treads.all(axis=1) & (self.mount_timer <= 0.0)
+            self.stair_pitch_blend[:] = np.clip(self.stair_pitch_blend + self.dt * np.where(
+                first_complete, 1.0 / 0.55, -1.0 / 0.35,
+            ), 0.0, 1.0)
 
     def _start_entry_pair(self, ids, wheel_frames):
         first = self.entry_half[ids] == 1
@@ -1017,9 +1176,18 @@ class OmniEnv:
             swing[np.arange(len(ids))[:, None], legs] = True
             self.entry_seconds[ids] = ENTRY_PAIR_SECONDS
         self.entry_age[ids] = 0.0
+        if self.cfg.stair_tripod_entry:
+            follow_ids = ids[self.entry_half[ids] == 2]
+            knees = self.q_idx.reshape(4, 3)[2:, 2]
+            self.rear_entry_knee[follow_ids] = np.abs(self.state[np.ix_(follow_ids, knees)])
+            self.rear_entry_hip[follow_ids] = self.state[follow_ids, self.q_idx.reshape(4, 3)[2, 1]]
         self.entry_stable[ids] = 0
+        self.entry_follow_at[ids[first]] = np.inf
         self.entry_tripod_steps[ids] = 0
         self.phase[ids] = 0.5 * pair
+        follow = (self.entry_half[ids] == 2) & np.isfinite(self.entry_follow_at[ids])
+        self.phase[ids[follow]] += 0.09
+        self.entry_seconds[ids[follow]] = 0.95
         self.mount_next_pair[ids] = pair
         self.was_moving[ids] = True
         origin = wheel_frames[ids, :, :3]
@@ -1040,8 +1208,16 @@ class OmniEnv:
         goal = origin.copy()
         tread_x = edge + (target - 0.5) * STAIR_TREAD
         advance = np.where(target == 0, np.clip(edge - 0.19 - feet_x, 0.0, 0.24), np.maximum(tread_x - feet_x, 0.06))
+        if self.cfg.stair_tripod_entry:
+            # On the first beat after mounting, RBL catches up to the RAR
+            # floor footprint while FAR steps up to the second tread.
+            advance[first, 2] = np.clip(feet_x[first, 3] - feet_x[first, 2], 0.0, 0.18)
         goal[:, :, :2] += (advance * swing)[:, :, None] * direction[:, None, :]
         goal[:, :, 2] = np.where(swing, ground + target * height, origin[:, :, 2])
+        if self.cfg.stair_tripod_entry:
+            goal[first, 3, 2] = ground[first, 0]
+            second = self.entry_half[ids] == 2
+            goal[second, 2, 2] = ground[second, 0] - 0.004
         self.entry_goal[ids] = goal
         self.entry_swing[ids] = swing
         self.entry_target_level[ids] = np.where(swing, target, 0)
@@ -1053,11 +1229,29 @@ class OmniEnv:
             return
         self.entry_age[ids] += self.dt
         u = self.entry_age[ids] / self.entry_seconds[ids]
-        swing_u = np.clip((u - ENTRY_TRANSFER_FRACTION) / (1.0 - ENTRY_TRANSFER_FRACTION), 0.0, 0.999)
-        phase = np.where(u < ENTRY_TRANSFER_FRACTION, 0.089 * u / ENTRY_TRANSFER_FRACTION, 0.09 + 0.41 * swing_u)
-        self.phase[ids] = 0.5 * self.mount_next_pair[ids] + phase
+        phase = self.entry_half[ids]
+        follow_at = self.entry_follow_at[ids]
+        first_pair = phase == 1
+        fast_follow = (phase == 2) & np.isfinite(follow_at)
+        transfer = np.where(fast_follow, 0.0, ENTRY_TRANSFER_FRACTION)
+        swing_u = np.clip((u - transfer) / (1.0 - transfer), 0.0, 0.999)
+        swing_phase = np.where(u < transfer, 0.089 * u / ENTRY_TRANSFER_FRACTION, 0.09 + 0.41 * swing_u)
+        self.phase[ids] = 0.5 * self.mount_next_pair[ids] + swing_phase
         feet = wheel_frames[ids, :, :3]
         x = np.einsum("nki,ni->nk", feet[:, :, :2], self.entry_forward[ids])
+        if self.cfg.stair_tripod_entry:
+            floor_contact = np.abs(feet[:, 2:, 2] - self.entry_ground[ids, None]) < 0.025
+            if self.touch_sensor >= 0:
+                floor_contact &= self.sensors[ids, -1, self.touch_sensor + 2:self.touch_sensor + 4] > 1.0
+            # Track the right rear's supported footprint during the low catch-up,
+            # then hold the left rear target as it comes back down.
+            update_floor_goal = first_pair & (swing_u <= 0.75 * TRIPOD_FLOOR_STEP_FRACTION) & floor_contact[:, 1]
+            pick = ids[update_floor_goal]
+            origin = self.entry_origin[pick, 2, :2]
+            direction = self.entry_forward[pick]
+            distance = np.sum((wheel_frames[pick, 3, :2] - origin) * direction, axis=1)
+            self.entry_goal[pick, 2, :2] = origin + np.clip(distance + 0.02, 0.0, 0.24)[:, None] * direction
+            rear_aligned = floor_contact.all(axis=1) & (np.abs(x[:, 2] - x[:, 3]) <= TRIPOD_REAR_ALIGN_TOLERANCE)
         level = self.entry_target_level[ids]
         goal_x = np.einsum("nki,ni->nk", self.entry_goal[ids, :, :2], self.entry_forward[ids])
         min_x = np.where(level > 0, self.entry_edge[ids, None] + (level - 1) * STAIR_TREAD - 0.015, goal_x - 0.14)
@@ -1073,9 +1267,22 @@ class OmniEnv:
             landed &= touch
             support &= touch
             right_in_air &= ~touch[:, 1]
-        phase = self.entry_half[ids]
+        elif self.touch_sensor >= 0:
+            # Keep the existing first-step preview. For the following diagonal,
+            # require contact on the target tread before lifting its support pair.
+            touch = self.sensors[ids, -1, self.touch_sensor:self.touch_sensor + 4] > 1.0
+            landed[~first_pair] &= (touch & (x >= min_x + 0.015))[~first_pair]
+            support &= touch
+            right_in_air &= ~touch[:, 1]
         pair_down = (landed | ~self.entry_swing[ids]).all(axis=1) & (u >= 0.90)
         if self.cfg.stair_tripod_entry:
+            if not self.has_stair_sensors:
+                # Custom preview stairs use the same pose-based landing fallback.
+                edge = self.entry_edge[ids]
+                left_first_x = (x[:, 0] >= edge - 0.015) & (x[:, 0] < edge + STAIR_TREAD)
+                left_first_z = self.entry_ground[ids] + self.mount_step1_h[ids]
+                first_treads = landed[:, 1] & left_first_x & (np.abs(feet[:, 0, 2] - left_first_z) < 0.035)
+                pair_down[first_pair] = first_treads[first_pair] & rear_aligned[first_pair]
             overlap = (phase == 3) & right_in_air & (support | (tripod == 0)).all(axis=1)
             self.entry_tripod_steps[ids] = np.where(overlap, self.entry_tripod_steps[ids] + 1, 0)
             self.entry_tripod_done[ids] |= self.entry_tripod_steps[ids] >= 2
@@ -1083,11 +1290,25 @@ class OmniEnv:
         self.entry_stable[ids] = np.where(pair_down, self.entry_stable[ids] + 1, 0)
         # If a wheel misses, the next pair starts from measured wheel positions.
         settled = self.entry_stable[ids] >= 3
-        done = settled | (self.entry_age[ids] >= self.entry_seconds[ids] + 0.24)
+        landing_wait = np.full(len(ids), 0.24)
+        if self.cfg.stair_tripod_entry and not self.has_stair_sensors and self.touch_sensor >= 0:
+            rear_near_tread = (x[:, 3] >= min_x[:, 3] - 0.12) & (np.abs(feet[:, 3, 2] - self.entry_goal[ids, 3, 2]) < 0.06)
+            landing_wait[(phase == 2) & landed[:, 0] & rear_near_tread] += 0.24
+        done = settled | (self.entry_age[ids] >= self.entry_seconds[ids] + landing_wait)
         if self.cfg.stair_tripod_entry:
             # The overlapping diagonal swing needs the opposite front/rear
             # pair to have planted before it lifts, leaving only RBL to catch up.
-            next_step = done & ((phase == 1) | ((phase == 2) & settled))
+            if self.has_stair_sensors:
+                ready = (first_pair & rear_aligned & landed[:, 1] & (self.landed_level[ids, 1] >= 2)
+                         & (self.landed_level[ids, 0] >= 1))
+            else:
+                ready = first_pair & settled
+            schedule = ready & ~np.isfinite(follow_at)
+            follow_at[schedule] = self.entry_age[ids[schedule]] + SECOND_STEP_FOLLOW_DELAY
+            self.entry_follow_at[ids[schedule]] = follow_at[schedule]
+            scheduled = first_pair & np.isfinite(follow_at)
+            done[scheduled] = (self.entry_age[ids[scheduled]] >= follow_at[scheduled] - 1e-9)
+            next_step = done & (first_pair | ((phase == 2) & settled))
         else:
             next_step = done & (phase == 1)
         advance = ids[next_step]
@@ -1116,15 +1337,24 @@ class OmniEnv:
 
         elapsed = self.entry_age[ids] / self.entry_seconds[ids]
         u = (elapsed - ENTRY_TRANSFER_FRACTION) / (1 - ENTRY_TRANSFER_FRACTION)
+        fast_follow = (self.entry_half[ids] == 2) & np.isfinite(self.entry_follow_at[ids])
+        u[fast_follow] = elapsed[fast_follow]
         start, end = self.entry_origin[ids], self.entry_goal[ids]
         swing = self.entry_swing[ids]
         progress = np.repeat(u[:, None], 4, axis=1)
+        # The pair starts together. The rear wheel unloads gradually while
+        # the front wheel clears the riser, then finishes its shorter step.
+        rear = u[fast_follow]
+        progress[fast_follow, 3] = 0.18 * rear + 0.82 * np.maximum(0.0, (rear - 0.28) / 0.72)
         if self.cfg.stair_tripod_entry:
+            floor_step = self.entry_half[ids] == 1
+            progress[floor_step, 2] /= TRIPOD_FLOOR_STEP_FRACTION
             overlap = self.entry_half[ids] == 3
             progress[overlap, 2] /= TRIPOD_RBL_SWING_FRACTION
             wait_for_rear = overlap & ~self.entry_tripod_done[ids]
             progress[wait_for_rear, 1] = np.minimum(progress[wait_for_rear, 1], 0.63)
         reach = smooth((progress - 0.20) / 0.62)[:, :, None]
+        reach[fast_follow, 0, 0] = smooth((u[fast_follow] - 0.30) / 0.48)
         root_pose = self.state[ids, self.root:self.root + 7]
         direction = self.entry_forward[ids]
         body_x = np.sum(root_pose[:, :2] * direction, axis=1)
@@ -1136,26 +1366,42 @@ class OmniEnv:
         reachable[:, :, :2] -= excess[:, :, None] * direction[:, None, :]
         feet = start + reach * (reachable - start)
         clearance = np.where(self.entry_target_level[ids] == 0, 0.018, 0.037)
+        clearance[fast_follow, 0] = 0.057
         peak = np.maximum(start[:, :, 2], end[:, :, 2]) + clearance * swing
-        feet[:, :, 2] = start[:, :, 2] + smooth(progress / 0.39) * (peak - start[:, :, 2])
-        feet[:, :, 2] += smooth((progress - 0.70) / 0.30) * (end[:, :, 2] - peak)
         if self.cfg.stair_tripod_entry:
-            transfer_to_front = self.entry_half[ids] == 2
-            feet[transfer_to_front, 2, 2] += 0.008 * smooth((elapsed[transfer_to_front] - 0.82) / 0.18)
+            peak[floor_step, 2] = np.maximum(start[floor_step, 2, 2],
+                                               end[floor_step, 2, 2] + TRIPOD_FLOOR_STEP_CLEARANCE)
+        rise = smooth(progress / 0.39)
+        lower = smooth((progress - 0.70) / 0.30)
+        rise[fast_follow, 0] = smooth(u[fast_follow] / 0.30)
+        lower[fast_follow, 0] = smooth((u[fast_follow] - 0.79) / 0.21)
+        feet[:, :, 2] = start[:, :, 2] + rise * (peak - start[:, :, 2]) + lower * (end[:, :, 2] - peak)
+        if self.cfg.stair_tripod_entry:
+            settle_right_rear = smooth(elapsed[floor_step] / ENTRY_TRANSFER_FRACTION)
+            feet[floor_step, 3, 2] = start[floor_step, 3, 2] + settle_right_rear * (end[floor_step, 3, 2] - start[floor_step, 3, 2])
+            feet[floor_step, 2, 2] -= 0.006 * smooth((progress[floor_step, 2] - 0.9) / 0.1)
+            support_left_rear = self.entry_half[ids] == 2
+            settle_left_rear = smooth(elapsed[support_left_rear] / 0.28)
+            feet[support_left_rear, 2, 2] = (start[support_left_rear, 2, 2]
+                                            + settle_left_rear * (end[support_left_rear, 2, 2] - start[support_left_rear, 2, 2]))
         transfer = smooth(elapsed / 0.68)
         stride = np.where(self.entry_half[ids] == 3, 0.09, 0.18) if self.cfg.stair_tripod_entry else 0.21
+        stride = np.where(fast_follow, 0.26, stride)
         lead_x = self.entry_body_x[ids] + stride * transfer
         advance = np.clip(lead_x - body_x, -0.025, 0.095)
         body_goal = root_pose[:, :3].copy()
         body_goal[:, :2] += direction * advance[:, None]
-        body_goal[:, 2] += np.clip(self.entry_body_z[ids] + 0.04 * transfer - body_goal[:, 2], -0.02, 0.06)
+        body_lift = np.clip(self.entry_body_z[ids] + 0.04 * transfer - body_goal[:, 2], -0.02, 0.06)
+        if self.cfg.stair_tripod_entry:
+            body_lift[self.entry_half[ids] == 3] = 0.0
+        body_goal[:, 2] += body_lift
         body_feet = np.einsum("nki,nij->nkj", feet - body_goal[:, None, :], quat_to_R(root_pose[:, 3:]))
         return body_feet - self.home_foot_body
 
     def stair_landing_reward(self, wx, wy, wz_bot, touch):
         """Per-leg 3-step-touch tread bonus plus diagonal-pair next-step completion reward."""
         if not self.has_stair_sensors:
-            return np.zeros(self.n), 0, 0
+            return np.zeros(self.n), 0, 0, np.zeros(self.n, dtype=bool)
         hs = np.array([self.stair_stages[i][0] for i in self.env_stage])[:, None]
         ns = np.array([self.stair_stages[i][1] for i in self.env_stage])[:, None]
         level = np.clip(np.floor((wx - STAIR_X0) / STAIR_TREAD).astype(int) + 1, 0, ns)
@@ -1197,7 +1443,11 @@ class OmniEnv:
         if self.cfg.stair_diagonal_entry:
             entry_landing = leg_new & (self.entry_half > 0)[:, None] & (level == self.entry_target_level)
             diag_bonus += 2.0 * entry_landing.sum(axis=1)
-        return 1.5 * front.sum(axis=1) + 1.5 * rear.sum(axis=1) + diag_bonus, int(front.sum()), int(rear.sum())
+        follow_pair = (p0_done & (self.entry_half == 2) & (self.landed_level[:, 1] >= 2)
+                       & (self.landed_level[:, 0] == 2) & (self.landed_level[:, 3] == 1))
+        diag_bonus += self.cfg.stair_follow_bonus * follow_pair
+        return (1.5 * front.sum(axis=1) + 1.5 * rear.sum(axis=1) + diag_bonus,
+                int(front.sum()), int(rear.sum()), follow_pair)
 
     def stair_top_success(self, wx, wy, wz_bot, touch, fall):
         if not self.has_stair_sensors:
@@ -1228,7 +1478,9 @@ class OmniEnv:
             if stair_mask.any():
                 s_ids = ids[stair_mask]
                 ns_n = len(s_ids)
-                if self.cfg.stair_all_stages:
+                if self.training and self.cfg.stair_sample_stages:
+                    stages = self.rng.choice(self.cfg.stair_sample_stages, size=ns_n)
+                elif self.cfg.stair_all_stages:
                     p_st = np.array([0.05, 0.05, 0.08, 0.08, 0.14, 0.18, 0.20, 0.22])
                     stages = self.rng.choice(len(self.stair_stages), size=ns_n, p=p_st)
                 else:
@@ -1274,6 +1526,17 @@ class OmniEnv:
         self.step_blend[ids] = 0.0
         self.climb_active[ids] = False
         self.climb_blend[ids] = 0.0
+        self.stair_pitch_treads[ids] = False
+        self.stair_pitch_rise[ids] = 0.0
+        self.stair_pitch_reference[ids] = 0.0
+        self.stair_pitch_blend[ids] = 0.0
+        self.front_policy_age[ids] = -1.0
+        self.stair_filtered_action[ids] = 0.0
+        self.stair_hold_target[ids] = self.home_leg_q
+        self.stair_hold_blend[ids] = 0.0
+        self.stair_was_moving[ids] = True
+        self.wheel_air_steps[ids] = 0
+        self.front_third_contact_steps[ids] = 0
         self.mount_timer[ids] = 0.0
         self.post_mount_t[ids] = 0.0
         self.mount_end_dx[ids] = 0.0
@@ -1287,6 +1550,8 @@ class OmniEnv:
         self.mount_retry[ids] = False
         self.mount_lead[ids] = 1
         self.entry_half[ids] = 0
+        self.entry_follow_at[ids] = np.inf
+        self.rear_recovery_t[ids] = 0.0
         self.entry_age[ids] = 0.0
         self.entry_target_level[ids] = 0
         self.entry_swing[ids] = False
@@ -1420,6 +1685,8 @@ class OmniEnv:
             swing[entry] &= self.entry_swing[entry]
             rear_plant = ENTRY_TRANSFER_FRACTION + (1.0 - ENTRY_TRANSFER_FRACTION) * TRIPOD_RBL_SWING_FRACTION
             early_rear_down = (self.entry_half == 3) & (self.entry_age >= self.entry_seconds * rear_plant)
+            floor_plant = ENTRY_TRANSFER_FRACTION + (1.0 - ENTRY_TRANSFER_FRACTION) * TRIPOD_FLOOR_STEP_FRACTION
+            early_rear_down |= (self.entry_half == 1) & (self.entry_age >= self.entry_seconds * floor_plant)
             swing[early_rear_down, 2] = False
             shape[entry] *= self.entry_swing[entry]
             shape[early_rear_down, 2] = 0.0
@@ -1544,7 +1811,7 @@ class OmniEnv:
                 dx[:, (0, 3)] -= 0.009 * taper[:, None]
                 rear_move = ease((u_fbl - 0.20) / 0.70)
                 dx[:, 3] += 0.11 * rear_move
-                dz[:, 3] += 0.018 * (ease((u_fbl - 0.15) / 0.25) - ease((u_fbl - 0.67) / 0.30))
+                dz[:, 3] += TRIPOD_FLOOR_STEP_CLEARANCE * (ease((u_fbl - 0.15) / 0.25) - ease((u_fbl - 0.67) / 0.30))
                 peaks = np.column_stack((np.full(len(el), peak), np.maximum(0.137, h + 0.031)))
             else:
                 peaks = peak
@@ -1845,6 +2112,21 @@ class OmniEnv:
                 stair_dx[mounting, :2] = dx_f_m
                 stair_dx[mounting, 2:] = dx_r_m
                 stair_dy[mounting] = 0.0
+                if self.cfg.stair_tripod_entry:
+                    prep, lead, follow = self._mount_splits()
+                    t = self.cfg.stair_mount_s - self.mount_timer - prep - lead
+                    rar_step = mounting & (t > 0.0)
+                    # Guide a low floor step in world height; using a body-z
+                    # offset alone can pick the planted wheel back up as the torso rises.
+                    u = np.clip(t[rar_step] / max(follow, self.dt), 0.0, 1.0)
+                    rotation = quat_to_R(self.state[rar_step, self.root + 3:self.root + 7])
+                    floor_z = self.entry_ground[rar_step] + TRIPOD_FLOOR_STEP_CLEARANCE * np.sin(np.pi * u)**2
+                    base_z = self.state[rar_step, self.root + 2]
+                    aim_x = self.home_foot_body[3, 0] + stair_dx[rar_step, 3]
+                    z_body = (floor_z - base_z - rotation[:, 2, 0] * aim_x
+                              - rotation[:, 2, 1] * self.home_foot_body[3, 1]) / np.maximum(rotation[:, 2, 2], 0.5)
+                    blend = np.clip(u / 0.20, 0.0, 1.0) * 0.80
+                    stair_dz[rar_step, 3] += blend * (z_body - self.home_foot_body[3, 2] - stair_dz[rar_step, 3])
             pm = self.climb_active & (~mounting) & (self.post_mount_t > 0.0)
             if pm.any():
                 w_pm = np.clip(self.post_mount_t[pm] / 0.28, 0.0, 1.0)[:, None]
@@ -1866,13 +2148,32 @@ class OmniEnv:
             stair_dz = stair_dz + (roll_corr[:, None] * np.array([[-1.0, 1.0, -1.0, 1.0]])) * diag_stance[:, None] * (~swing)
             if self.cfg.stair_diagonal_entry:
                 entry = self.climb_active & (self.entry_half > 0)
+                if self.cfg.stair_policy_rear_after_first:
+                    entry &= self.front_policy_age < 0.0
                 if entry.any():
                     offset = self._entry_pair_offsets(np.flatnonzero(entry))
+                    if self.cfg.stair_tripod_entry:
+                        ref_swing = (self.entry_half[entry] >= 2)[:, None] & self.entry_swing[entry]
+                        nominal = np.stack((stair_dx[entry], stair_dy[entry], stair_dz[entry]), axis=-1)
+                        offset[ref_swing] = (TRIPOD_SWING_REFERENCE_WEIGHT * offset[ref_swing]
+                                             + (1.0 - TRIPOD_SWING_REFERENCE_WEIGHT) * nominal[ref_swing])
                     stair_dx[entry], stair_dy[entry], stair_dz[entry] = np.moveaxis(offset, -1, 0)
             cb = self.climb_blend[:, None]
             dx_c = cb * stair_dx
             dy_c = (1.0 - cb) * dy + cb * stair_dy
             dz_c = (1.0 - cb) * dz + cb * stair_dz
+            if self.cfg.stair_tripod_entry:
+                # One torso reference across the approach and both diagonal beats.
+                # Apply it through support legs without changing the swing paths.
+                pitch = np.arcsin(np.clip(-gravity[:, 0], -1.0, 1.0))
+                trim = np.clip(0.22 * (self.stair_pitch_reference - pitch), 0.0, TRIPOD_MAX_PITCH_TRIM)
+                trim *= self.stair_pitch_blend * ~mounting
+                if self.cfg.stair_policy_rear_after_first:
+                    trim *= self.front_policy_age < 0.0
+                floor_support = (self.entry_half == 1) | (self.entry_half == 2)
+                rear_trim = np.where(floor_support, np.minimum(trim, 0.006), trim)
+                dz_c[:, 2:] += rear_trim[:, None] * ~swing[:, 2:]
+                dz_c[:, :2] -= (0.55 * trim)[:, None] * ~swing[:, :2]
 
         # Decouple ABAD (lateral y) from planar z IK so lateral/turn steps never bend knees asymmetrically.
         if self.cfg.twist_turn:
@@ -1970,6 +2271,49 @@ class OmniEnv:
             else:
                 leg_scale = np.tile([.24, .14, .14], 4)
         self.ctrl[:, self.leg_ids] = q_base.reshape(-1, 12) + leg_scale * action[:, self.leg_actions]
+        if self.cfg.stair_policy_front_after_first:
+            direct = np.flatnonzero(self.front_policy_age >= 0.0)
+            blend_s = 0.45 if self.cfg.stair_policy_rear_after_first else 0.28
+            u = np.clip(self.front_policy_age[direct, None] / blend_s, 0.0, 1.0)
+            blend = u * u * (3.0 - 2.0 * u) * self.climb_blend[direct, None]
+            # Static posture plus learned joint offsets without phase-dependent motor targets.
+            count = 12 if self.cfg.stair_policy_rear_after_first else 6
+            leg_ids = self.leg_ids[:count]
+            anchor = self.stair_policy_anchor[direct, :count]
+            if self.cfg.stair_policy_rear_after_first:
+                cmd_moving = (
+                    (np.abs(vx[direct]) > 0.03)
+                    | (np.abs(vy[direct]) > 0.03)
+                    | (np.abs(wz[direct]) > 0.03)
+                )
+                stop_onset = (~cmd_moving) & self.stair_was_moving[direct]
+                if stop_onset.any():
+                    stop_ids = direct[stop_onset]
+                    self.stair_hold_target[stop_ids] = self.prev_leg_ctrl[stop_ids]
+                self.stair_was_moving[direct] = cmd_moving
+                self.stair_hold_blend[direct] = np.clip(
+                    self.stair_hold_blend[direct] + np.where(cmd_moving, -self.dt / 0.25, self.dt / 0.25),
+                    0.0, 1.0,
+                )
+                hb = self.stair_hold_blend[direct, None]
+                alpha = 0.28 * (1.0 - hb) + 0.08 * hb
+                raw_leg_act = action[np.ix_(direct, self.leg_actions)]
+                self.stair_filtered_action[direct] += alpha * (raw_leg_act - self.stair_filtered_action[direct])
+                move_gain = np.array((0.25, 0.65, 0.85) * 4)
+                hold_gain = np.array((0.10, 0.24, 0.28) * 4)
+                move_target = self.stair_policy_neutral + move_gain * self.stair_filtered_action[direct]
+                hold_target = self.stair_hold_target[direct] + hold_gain * self.stair_filtered_action[direct]
+                policy_target = (1.0 - hb) * move_target + hb * hold_target
+            else:
+                neutral = self.home_leg_q[:count]
+                gain = np.array((0.25, 0.90, 0.90) * (count // 3))
+                policy_target = neutral + gain * action[np.ix_(direct, self.leg_actions[:count])]
+            release_target = anchor + blend * (policy_target - anchor)
+            ordinary_target = self.ctrl[np.ix_(direct, leg_ids)]
+            self.ctrl[np.ix_(direct, leg_ids)] = np.where(
+                (self.climb_blend[direct] >= 1.0)[:, None], release_target,
+                ordinary_target + blend * (policy_target - ordinary_target),
+            )
         if self.cfg.stairs and self.cfg.stair_contact_entry and self.climb_active.any():
             ids = np.flatnonzero(self.climb_active)
             target = self.ctrl[np.ix_(ids, self.leg_ids)].reshape(-1, 4, 3)
@@ -1980,6 +2324,10 @@ class OmniEnv:
             hip_limit = np.arccos(np.clip(knee_limit, -1.0, 1.0))
             target[:, :, 1] = np.clip(target[:, :, 1], -hip_limit, hip_limit)
             self.ctrl[np.ix_(ids, self.leg_ids)] = target.reshape(-1, 12)
+        if self.cfg.stair_tripod_entry:
+            self._smooth_rear_support_targets()
+        if self.cfg.stair_policy_rear_after_first:
+            self._limit_stair_joint_targets(direct)
         # In-place / low-vx turns use diagonal stepping only (no forced differential wheel spin).
         pure_turn = (np.abs(wz) > .03) & (np.abs(vx) < .05) & (np.abs(vy) < .05)
         if self.cfg.omni_brake and self.cfg.twist_turn:
@@ -2033,6 +2381,10 @@ class OmniEnv:
                 air_w = ((self.climb_active & ~mounting_w)[:, None] & swing) | np.column_stack((
                     in_fbl_w, in_far_w, np.zeros(self.n, dtype=bool), np.zeros(self.n, dtype=bool)
                 ))
+                if self.cfg.stair_policy_rear_after_first and self.touch_sensor >= 0:
+                    direct_w = self.climb_active & (~mounting_w) & (self.front_policy_age >= 0.0)
+                    if direct_w.any():
+                        air_w[direct_w] = self.wheel_air_steps[direct_w] >= 3
                 if self.cfg.stair_tripod_entry:
                     u_follow = (el_w - tp_w - t_far_w) / max(self._mount_splits()[2], self.dt)
                     air_w[:, 3] |= in_fbl_w & (u_follow > 0.15) & (u_follow < 0.97)
@@ -2074,7 +2426,98 @@ class OmniEnv:
         self.ctrl[:, self.wheel_ids] = np.clip(wheel_ff + wheel_res, -self.cfg.wheel_speed_limit, self.cfg.wheel_speed_limit)
         return np.stack((dx_c, dy_c, dz_c), axis=-1)
 
+    def _rear_hip_height(self, ids):
+        pose = self.state[ids, self.root:self.root + 7]
+        return pose[:, 2] + quat_to_R(pose[:, 3:])[:, 2, :] @ self.rear_hip_base_point
+
+    def _rear_flex_for_angle(self, angle):
+        cosine = (-np.cos(angle) * self.rear_knee_norm - self.rear_knee_lateral) / self.rear_knee_planar
+        return np.arccos(np.clip(cosine, -1.0, 1.0))
+
+    def _stair_segment_angles(self, leg_q):
+        # The knee interior uses knee-to-hip and knee-to-wheel rays. Straight is 180°.
+        rear_dot = -(self.rear_knee_planar * np.cos(leg_q[:, 2:, 2]) + self.rear_knee_lateral)
+        rear_knee = np.arccos(np.clip(rear_dot / self.rear_knee_norm, -1.0, 1.0))
+        # Angle between the front thigh and the torso axis (both forward and backward).
+        front_dot = self.front_thigh_x_scale * np.abs(np.sin(leg_q[:, :2, 1]))
+        front_thigh = np.arccos(np.clip(front_dot, -1.0, 1.0))
+        return rear_knee, front_thigh
+
+    def _limit_stair_joint_targets(self, ids):
+        if not len(ids):
+            return
+        target = self.ctrl[np.ix_(ids, self.leg_ids)].reshape(-1, 4, 3)
+        bend_direction = np.sign(self.home_leg_q.reshape(4, 3)[2:, 2])
+        reached_third = (self.front_third_contact_steps[ids] >= 3).any(axis=1)
+        max_flex = np.where(reached_third[:, None], np.inf, self.rear_knee_max_flex)
+        target[:, 2:, 2] = bend_direction * np.clip(target[:, 2:, 2] * bend_direction,
+                                                    self.rear_knee_min_flex, max_flex)
+        target[:, :2, 1] = np.clip(target[:, :2, 1], -self.front_hip_max, self.front_hip_max)
+        self.ctrl[np.ix_(ids, self.leg_ids)] = target.reshape(-1, 12)
+
+    def _update_stair_joint_ranges(self):
+        active = (self.front_policy_age >= 0.0) & self.climb_active
+        reached_third = (self.front_third_contact_steps >= 3).any(axis=1)
+        mode = np.where(active, np.where(reached_third, 2, 1), 0)
+        joints = self.stair_limited_joints
+        for i in range(self.n):
+            m_i = int(mode[i])
+            if m_i == 0:
+                if self.stair_limit_mode[i] != 0:
+                    model = self.models[i]
+                    model.jnt_range[joints] = self.stair_joint_ranges[0]
+                    model.jnt_solref[joints] = self.stair_joint_solref
+            else:
+                model = self.models[i]
+                desired = self.stair_joint_ranges[m_i]
+                q_now = self.state[i, self.stair_limited_q_idx]
+                applied = desired.copy()
+                applied[:, 0] = np.where(q_now < desired[:, 0], q_now - 0.005, desired[:, 0])
+                applied[:, 1] = np.where(q_now > desired[:, 1], q_now + 0.005, desired[:, 1])
+                if self.stair_limit_mode[i] != m_i or not np.array_equal(model.jnt_range[joints], applied):
+                    model.jnt_range[joints] = applied
+                    model.jnt_solref[joints] = (2.0 * model.opt.timestep, 1.0)
+        self.stair_limit_mode[:] = mode
+
+    def _smooth_rear_support_targets(self):
+        follow = self.entry_half == 2
+        extension_guard = follow | (self.entry_half == 3)
+        ids = np.flatnonzero(extension_guard | (self.rear_recovery_t > 0))
+        if self.cfg.stair_policy_rear_after_first:
+            ids = ids[self.front_policy_age[ids] < 0.0]
+        if not len(ids):
+            return
+        rear_ids = self.leg_ids[6:]
+        target = self.ctrl[np.ix_(ids, rear_ids)].reshape(-1, 2, 3)
+        stance = follow[ids, None] & ~self.entry_swing[ids, 2:]
+        knee = target[:, :, 2]
+        flex_limit = self.rear_entry_knee[ids] + REAR_STANCE_FLEX_ALLOWANCE
+        limited_knee = np.clip(knee, -flex_limit, flex_limit)
+        correction = np.where(stance, limited_knee - knee, 0.0)
+        target[:, :, 1] -= 0.5 * correction
+        target[:, :, 2] += correction
+        time_left = self.rear_recovery_t[ids, None]
+        recovery = time_left > 0
+        ramp = np.clip((REAR_RECOVERY_SECONDS - time_left) / 0.15, 0, 1)
+        floor = self.rear_recovery_knee[ids] + REAR_RECOVERY_FLEX * ramp
+        target[:, :, 2] = np.where(recovery, np.copysign(np.maximum(np.abs(knee), floor), knee), knee)
+        # Keep the knee on its normal bending side even when the policy
+        # residual would drive it past straight. Split the correction with the thigh.
+        bend_direction = np.sign(self.home_leg_q.reshape(4, 3)[2:, 2])
+        flex = np.maximum(REAR_ENTRY_MIN_FLEX - knee * bend_direction, 0.0)
+        extension_correction = np.where(extension_guard[ids, None], flex * bend_direction, 0.0)
+        target[:, :, 1] -= 0.5 * extension_correction
+        target[:, :, 2] += extension_correction
+        previous = self.prev_leg_ctrl[ids, 6:].reshape(-1, 2, 3)
+        max_step = np.where(recovery, REAR_RECOVERY_RATE, REAR_STANCE_RATE)[:, :, None] * self.dt
+        limited = previous + np.clip(target - previous, -max_step, max_step)
+        self.ctrl[np.ix_(ids, rear_ids)] = np.where((stance | recovery)[:, :, None], limited, target).reshape(-1, 6)
+
     def step(self, action, *, control_targets=None, external_wrench=None):
+        follow_pair = np.zeros(self.n, dtype=bool)
+        rear_prep = np.zeros(self.n, dtype=bool)
+        rear_prep_near90 = np.zeros(self.n, dtype=bool)
+        tripod_before = self.entry_tripod_done.copy()
         raw_action = np.asarray(action, dtype=np.float32)
         action = np.clip(raw_action, -1, 1)
         if control_targets is None:
@@ -2091,6 +2534,8 @@ class OmniEnv:
                 self.push_left[ids] = np.rint(self.rng.uniform(2.5, 5.5, len(ids)) / self.dt)
         then = self.state[:, 0].copy()
         control = self.ctrl
+        if self.cfg.stair_policy_rear_after_first:
+            self._update_stair_joint_ranges()
         control_spec = mujoco.mjtState.mjSTATE_CTRL
         if external_wrench is not None:
             control_spec |= mujoco.mjtState.mjSTATE_XFRC_APPLIED
@@ -2111,6 +2556,16 @@ class OmniEnv:
         wheel_bottom_z = np.nan_to_num(wheel_frames[:, :, 2] - support)
         if self.cfg.stairs:
             self._update_climb_state(gravity, wheel_frames)
+            if self.cfg.stair_policy_rear_after_first:
+                if self.touch_sensor >= 0:
+                    touch4 = self.sensors[:, -1, self.touch_sensor:self.touch_sensor + 4] > 1.0
+                    self.wheel_air_steps[:] = np.where(touch4, 0, np.minimum(self.wheel_air_steps + 1, 10))
+                exited = self.front_policy_age < 0.0
+                if exited.any():
+                    self.stair_filtered_action[exited] = 0.0
+                    self.stair_hold_blend[exited] = 0.0
+                    self.stair_was_moving[exited] = True
+                    self.wheel_air_steps[exited] = 0
         self.prev_leg_ctrl[:] = self.ctrl[:, self.leg_ids]
         if self.has_stair_sensors:
             wx, wy = wheel_frames[:, :, 0], wheel_frames[:, :, 1]
@@ -2318,7 +2773,7 @@ class OmniEnv:
                 foot_climb_w = entry_w * (1.0 - exit_x * exit_z) * stair_mask[:, None]
                 body_climb_w = foot_climb_w.max(axis=1)
                 touch = self.sensors[:, -1, self.touch_sensor:self.touch_sensor + 4] > 1.0
-                land_rew, n_front_land, n_rear_land = self.stair_landing_reward(wx, wy, wheel_bottom_z, touch)
+                land_rew, n_front_land, n_rear_land, follow_pair = self.stair_landing_reward(wx, wy, wheel_bottom_z, touch)
                 knee_pos = self.sensors[:, -1, self.knee_sensor:self.knee_sensor + 12].reshape(self.n, 4, 3)
                 kground = np.where(
                     self.is_flat[:, None], 0.0,
@@ -2387,6 +2842,14 @@ class OmniEnv:
                 )
                 stair_swing = np.where(mounting[:, None], sw_mount, sw_diag)
                 tgt_world_z = np.where(mounting[:, None], tgt_mount_w, np.where(self.climb_active[:, None], tgt_diag_w, fground + rise + 0.040 * cue))
+                if self.cfg.stair_policy_front_after_first:
+                    direct = (self.front_policy_age >= 0.0) & self.climb_active
+                    stop = 4 if self.cfg.stair_policy_rear_after_first else 2
+                    stair_swing[direct, :stop] = ~touch[direct, :stop] & climb_cmd_mv[direct, None]
+                    tgt_world_z[direct, :stop] = fground[direct, :stop] + rise[direct, :stop] + 0.035
+                    if self.cfg.stair_policy_rear_after_first:
+                        catch_up = direct & (self.entry_half == 1)
+                        tgt_world_z[catch_up, 2] = self.entry_ground[catch_up] - self.radius + 0.012
                 st_has_sw = stair_swing.any(axis=1)
                 sw_shortfall = np.maximum(0.0, tgt_world_z - wheel_bottom_z)
                 sw_excess_hi = np.maximum(0.0, wheel_bottom_z - (tgt_world_z + 0.030))
@@ -2416,6 +2879,28 @@ class OmniEnv:
                     (2.4 * st_sw_score * (st_has_sw | (~mounting)) + 1.0 * st_st_score + 0.7 * lead_lift + 1.0 * lead_plant) * prog_gate
                     + 1.2 * diag_sup - riser_stall_pen
                 )
+                if self.cfg.stair_policy_rear_after_first:
+                    # Reward contact timing while allowing the two swing legs
+                    # to lift or land at different instants within the same beat.
+                    pair_support = touch[:, [0, 1]] & touch[:, [3, 2]]
+                    opposite_air = ~touch[:, [1, 0]] | ~touch[:, [2, 3]]
+                    diagonal_overlap = (pair_support & opposite_air).any(axis=1)
+                    other_two_support = (touch.sum(axis=1) == 2) & ~pair_support.any(axis=1)
+                    stair_lift_raw += 0.9 * (diagonal_overlap.astype(float) - other_two_support) * direct * prog_gate * (self.command[:, 0] > 0.08)
+                    land_rew += 3.6 * (self.entry_tripod_done & ~tripod_before)
+                if self.cfg.stair_rear_prep_weight > 0:
+                    # Teach the planted left rear to approach a vertical thigh
+                    # over the follow beat, then reward the measured overlap.
+                    rear_prep = ((self.entry_half == 2) & stair_mask & touch[:, 2]
+                                 & (np.abs(wheel_bottom_z[:, 2]) < 0.025) & (self.command[:, 0] > 0.08))
+                    t_prep = np.clip(self.entry_age / self.entry_seconds, 0.0, 1.0)
+                    q_hip = self.state[:, self.q_idx.reshape(4, 3)[2, 1]]
+                    hip_ref = (1.0 - smooth(t_prep)) * self.rear_entry_hip
+                    slip = np.linalg.norm(wheel_frames[:, 2, :2] - self.entry_origin[:, 2, :2], axis=1)
+                    support_score = np.exp(-np.square((q_hip - hip_ref) / 0.44) - np.square(slip / 0.09))
+                    stair_lift_raw += self.cfg.stair_rear_prep_weight * rear_prep * t_prep * support_score * prog_gate
+                    rear_prep_near90 = rear_prep & (t_prep >= 0.75) & (np.abs(q_hip) <= np.radians(20.0))
+                    land_rew += 3.0 * self.cfg.stair_rear_prep_weight * (self.entry_tripod_done & ~tripod_before)
                 blend_lift_w = np.maximum(body_climb_w, self.climb_active.astype(float))
                 stair_lift = (1.0 - blend_lift_w) * terms["lift"] + blend_lift_w * stair_lift_raw
 
@@ -2449,9 +2934,19 @@ class OmniEnv:
                 pitch_err = pitch_now - target_pitch_up
                 nose_dive = np.maximum(0.0, -0.04 - pitch_now)
                 back_over = np.maximum(0.0, pitch_now - (target_pitch_up + 0.07))
+                if self.cfg.stair_policy_rear_after_first:
+                    # A shallow torso pitch lets the rear of the chassis ride higher.
+                    lower = np.maximum(-0.04, self.stair_pitch_reference - np.radians(15.0))
+                    upper = self.stair_pitch_reference + np.radians(8.0)
+                    band_err = pitch_now - np.clip(pitch_now, lower, upper)
+                    pitch_err = np.where(direct, band_err, pitch_err)
+                    back_over = np.where(direct, np.maximum(0.0, pitch_now - upper), back_over)
                 rp_rate_sq = np.sum(np.square(ang[:, :2]), axis=1)
                 crouch_avg = 0.5 * (getattr(self.cfg, "stair_crouch_f", 0.110) + getattr(self.cfg, "stair_crouch_r", 0.120))
                 h_ref_climb = 0.553 - crouch_avg * self.climb_blend
+                height_err = rel_height - h_ref_climb
+                if self.cfg.stair_policy_rear_after_first:
+                    height_err = np.where(direct, rel_height - np.clip(rel_height, 0.42, 0.56), height_err)
                 stair_posture = (
                     0.8 * np.exp(-np.square(roll_now / 0.07))
                     + 0.7 * np.exp(-np.square(pitch_err / 0.08))
@@ -2462,11 +2957,44 @@ class OmniEnv:
                     - 16.0 * np.square(nose_dive)
                     - 16.0 * np.square(back_over)
                     - 0.55 * rp_rate_sq
-                    - 6.0 * np.square(rel_height - h_ref_climb)
+                    - 6.0 * np.square(height_err)
                     - 10.0 * np.sum(np.maximum(0.0, 0.04 - knee_clr) ** 2, axis=1)
                     - np.minimum(10.0 * np.maximum(0.0, w_max_err - 0.025), 2.5)
                     - np.minimum(12.0 * np.maximum(0.0, np.abs(q_dev[:, :, 0]) - 0.11).mean(axis=1), 2.0)
                 )
+                if self.cfg.stair_pitch_reward_weight > 0:
+                    reference_error = pitch_now - self.stair_pitch_reference
+                    if self.cfg.stair_policy_rear_after_first:
+                        reference_error = np.where(direct, band_err, reference_error)
+                    pitch_score = np.exp(-np.square(reference_error / 0.18))
+                    stair_posture += (self.cfg.stair_pitch_reward_weight * self.stair_pitch_blend
+                                      * (pitch_score - 1.0))
+                if self.cfg.stair_policy_rear_after_first:
+                    ids = np.flatnonzero(direct)
+                    before_third = ~(self.front_third_contact_steps[ids] >= 3).any(axis=1)
+                    at_second = (self.landed_level[ids, :2] >= 2).any(axis=1) & before_third
+                    drop = self.first_tread_rear_hip_z[ids] - self._rear_hip_height(ids)
+                    excess_drop = np.maximum(0.0, drop - STAIR_REAR_HIP_DROP)
+                    stair_posture[ids] -= at_second * 2.0 * (1.0 - np.exp(-np.square(excess_drop / 0.035)))
+                    rear_angle, front_angle = self._stair_segment_angles(self.state[ids][:, self.q_idx].reshape(-1, 4, 3))
+                    rear_excess = np.maximum(0.0, rear_angle - STAIR_REAR_KNEE_MAX)
+                    rear_short = np.maximum(0.0, STAIR_REAR_KNEE_MIN - rear_angle) * before_third[:, None]
+                    front_short = np.maximum(0.0, STAIR_FRONT_THIGH_MIN - front_angle)
+                    violation = np.square(rear_excess) + np.square(rear_short) + np.square(front_short)
+                    stair_posture[ids] -= np.minimum(18.0 * violation.sum(axis=1), 5.0)
+                    if len(ids):
+                        dq_leg = self.state[ids][:, self.dq_idx].reshape(-1, 4, 4)[:, :, :3]
+                        stand_d = stair_stand[ids]
+                        stair_posture[ids] += stand_d * (
+                            0.8 * (touch[ids].sum(axis=1) == 4)
+                            + 0.8 * np.exp(-np.square(dq_leg / 0.35).mean(axis=(1, 2)))
+                            - np.minimum(0.40 * np.square(dq_leg).mean(axis=(1, 2)), 2.5)
+                            - np.minimum(0.60 * np.sum(np.square(ang[ids]), axis=1), 1.5)
+                        )
+                        excess_dq = np.maximum(0.0, np.abs(dq_leg) - 3.5)
+                        stair_posture[ids] -= np.minimum(0.12 * np.square(excess_dq).mean(axis=(1, 2)), 2.0)
+                        act_diff = action[ids][:, self.leg_actions] - self.action[ids][:, self.leg_actions]
+                        stair_posture[ids] -= np.minimum(0.80 * np.square(act_diff).mean(axis=1), 2.0)
                 if self.cfg.stair_contact_entry:
                     down = self.state[:, self.root:self.root + 3, None] - knee_pos.transpose(0, 2, 1)
                     knee_body_z = np.einsum("ni,nik->nk", gravity, down)
@@ -2555,6 +3083,12 @@ class OmniEnv:
                     front_land=n_front_land, rear_land=n_rear_land,
                     cur_stage_done=int((done & cur_mask).sum()),
                     cur_stage_succ=int((success & cur_mask).sum()))
+        high_stairs = (~self.is_flat) & (self.env_stage >= 4)
+        info.update(stair15_samples=int(high_stairs.sum()), stair15_done=int((done & high_stairs).sum()),
+                    stair15_success=int((success & high_stairs).sum()),
+                    follow_pair=int(follow_pair.sum()), follow_pair15=int((follow_pair & high_stairs).sum()),
+                    rear_prep_steps=int(rear_prep.sum()), rear_prep_near90=int(rear_prep_near90.sum()),
+                    rear_tripod_events=int((self.entry_tripod_done & ~tripod_before).sum()))
         if self.diagonal is not None:
             info["swing_ref"] = swing.copy()
             info["step_trigger"] = self.diagonal.trigger.copy() if control_targets is None else np.zeros(self.n, dtype=bool)

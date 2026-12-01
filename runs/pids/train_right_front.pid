@@ -1,0 +1,1 @@
+59671	2618670	.venv/bin/python -u -m rl01.d1_12_train_right_front --init-from runs/d1_stairs_v23_diameter19_025/model_400.pt --output runs/d1_stairs_v24_right_front_025 --iterations 100 --num-envs 40 --nthread 6 --save-every 10

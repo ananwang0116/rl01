@@ -1,0 +1,35 @@
+{
+  "output": "/home/qinshihao/rl01/runs/d1_stairs_v25_knee_progress_025",
+  "stance": "runs/d1_stairs_static_stance_front_plus10/summary.json",
+  "init_from": "runs/d1_stairs_v23_diameter19_025/model_400.pt",
+  "tread_depth": 0.265,
+  "wheel_diameter": 0.19,
+  "wheel_width": null,
+  "front_clearance_reward": 1.0,
+  "right_knee_flex_reward": 1.4,
+  "heading_tracking": true,
+  "iterations": 400,
+  "num_envs": 256,
+  "steps": 36,
+  "nthread": 8,
+  "seed": 2026,
+  "save_every": 50,
+  "device": "cuda",
+  "env": {
+    "episode_s": 12.0,
+    "speed": 0.25,
+    "steps": 5,
+    "height": 0.15,
+    "friction_range": [
+      0.82,
+      1.02
+    ],
+    "tread_depth": 0.265,
+    "wheel_width": null,
+    "wheel_diameter": 0.19,
+    "front_clearance_reward": 1.0,
+    "heading_tracking": true,
+    "right_front_refine": false,
+    "right_knee_flex_reward": 1.4
+  }
+}

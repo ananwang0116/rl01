@@ -1,0 +1,1 @@
+53985	2418224	env MUJOCO_GL=glfw .venv/bin/python -u tools/eval/d1_max_stairs_loaded_stance.py runs/d1_stairs_v21_loaded_stance_025/model_200.pt --view

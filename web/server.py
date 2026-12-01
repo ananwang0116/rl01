@@ -266,6 +266,7 @@ class SimEngine:
         self.dt = 0.002 * DECIMATION  # 0.02s (50Hz)
         self.speed_mult = 1.0
         self.running = True
+        self.paused = False
         self.mode = "standby"  # standby | rl | relax | estop
 
         # 地形参数
@@ -543,7 +544,7 @@ class SimEngine:
 
     @torch.no_grad()
     def step_once(self):
-        if not self.running:
+        if not self.running or self.paused:
             return
 
         # 1. 计算目标关节角
@@ -685,6 +686,7 @@ class SimEngine:
             "t": round(float(self.data.time), 3),
             "uptime_h": round((time.time() - self.start_time) / 3600.0, 2),
             "running": self.running,
+            "paused": self.paused,
             "mode": self.mode,
             "falls": self.falls,
             "checkpoint": self.checkpoint_path,
@@ -748,6 +750,8 @@ async def handle_ws(ws: ServerConnection, engine: SimEngine):
                 engine.set_mode(msg.get("mode", "standby"))
             elif action == "connect":
                 engine.running = bool(msg.get("running", True))
+            elif action == "pause" and isinstance(msg.get("paused"), bool):
+                engine.paused = msg["paused"]
             elif action == "reset":
                 engine.reset()
             elif action == "estop":
@@ -784,9 +788,9 @@ async def handle_ws(ws: ServerConnection, engine: SimEngine):
                     "y": float(np.clip(msg.get("y", 0.0), -0.3, 0.3)),
                     "z": float(np.clip(msg.get("z", 0.1), -0.2, 0.4)),
                 }
-            elif action == "push":
+            elif action == "push" and not engine.paused:
                 engine.push_impulse(msg.get("dir", "front"), float(msg.get("mag", 1.0)))
-            elif action == "sustain_push":
+            elif action == "sustain_push" and not engine.paused:
                 engine.push_sustain(
                     msg.get("dir", "front"),
                     float(msg.get("force", 200.0)),

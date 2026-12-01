@@ -1,0 +1,28 @@
+{
+  "policy": {
+    "wheel_rise_cm": 2.417394662579758,
+    "wheel_rise_timestamp": 0.08,
+    "body_rise_cm": 1.6125553706010542,
+    "min_left_front_third_load_n": 0.0
+  },
+  "left_hold": {
+    "wheel_rise_cm": 1.294835763712493,
+    "wheel_rise_timestamp": 0.1,
+    "body_rise_cm": 1.7153235156420754,
+    "min_left_front_third_load_n": 0.0
+  },
+  "left_only": {
+    "wheel_rise_cm": 1.1048748116034068,
+    "wheel_rise_timestamp": 0.1,
+    "body_rise_cm": -0.29908786849409674,
+    "min_left_front_third_load_n": 0.0
+  },
+  "rear_only": {
+    "wheel_rise_cm": 0.4126259190708359,
+    "wheel_rise_timestamp": 0.08,
+    "body_rise_cm": 1.1380162245518743,
+    "min_left_front_third_load_n": 0.0
+  },
+  "edge_x": 1.5950000000000002,
+  "tread_top": 0.6
+}

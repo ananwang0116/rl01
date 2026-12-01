@@ -1,0 +1,81 @@
+cuda_device=NVIDIA GeForce RTX 4090 free_gib=12.74 allocator_limit_gib=3.0
+stage_started run=d1_stairs_v13_rear_prep_025 start=0 vmax=0.65 scale=0.04 stairs=True stage=4 wall_budget_s=600 nenv=192 device=cuda
+iteration=1 progress=0.3% wall_s=0.9 stage=4 succ=0.000 flat_surv=1.000 rob=0.04 reward=15.559 vx=0.038 yaw=0.084 land=(0/0) climb=0.0% tloss=0.0000 falls=0 fps=7018
+iteration=9 progress=2.6% wall_s=7.1 stage=4 succ=0.000 flat_surv=1.000 rob=0.04 reward=5.657 vx=0.280 yaw=0.455 land=(57/35) climb=91.5% tloss=0.0004 falls=19 fps=8226
+checkpoint_health progress=5% iteration=18 vmax=0.65 stage=4 succ=0.000 flat_surv=1.000 rob=0.04 fall_rate=0.0016 tilt_deg=9.37 flat_tilt=0.00 stair_roll=2.66 vx_mae=0.209 vy_mae=0.105 yaw_mae=0.278 healthy=True
+iteration=18 progress=5.1% wall_s=14.4 stage=4 succ=0.000 flat_surv=1.000 rob=0.04 reward=8.933 vx=0.209 yaw=0.278 land=(47/8) climb=81.2% tloss=0.0007 falls=10 fps=7096
+iteration=27 progress=7.7% wall_s=19.7 stage=4 succ=0.000 flat_surv=1.000 rob=0.04 reward=9.284 vx=0.214 yaw=0.285 land=(39/12) climb=68.6% tloss=0.0006 falls=13 fps=15797
+checkpoint_health progress=10% iteration=35 vmax=0.65 stage=4 succ=0.000 flat_surv=1.000 rob=0.04 fall_rate=0.0018 tilt_deg=9.73 flat_tilt=0.00 stair_roll=3.47 vx_mae=0.214 vy_mae=0.129 yaw_mae=0.307 healthy=True
+iteration=35 progress=10.0% wall_s=22.8 stage=4 succ=0.000 flat_surv=1.000 rob=0.04 reward=9.174 vx=0.214 yaw=0.307 land=(47/9) climb=73.7% tloss=0.0007 falls=11 fps=16183
+checkpoint=/home/qinshihao/rl01/runs/d1_stairs_v13_rear_prep_025/model_35.pt
+iteration=44 progress=12.6% wall_s=26.2 stage=4 succ=0.000 flat_surv=1.000 rob=0.04 reward=9.622 vx=0.213 yaw=0.301 land=(55/12) climb=70.5% tloss=0.0010 falls=14 fps=16267
+checkpoint=/home/qinshihao/rl01/runs/d1_stairs_v13_rear_prep_025/model_50.pt
+checkpoint_health progress=15% iteration=53 vmax=0.65 stage=4 succ=0.000 flat_surv=1.000 rob=0.04 fall_rate=0.0021 tilt_deg=10.33 flat_tilt=0.00 stair_roll=3.82 vx_mae=0.244 vy_mae=0.128 yaw_mae=0.359 healthy=True
+iteration=53 progress=15.1% wall_s=29.7 stage=4 succ=0.000 flat_surv=1.000 rob=0.04 reward=8.865 vx=0.244 yaw=0.359 land=(47/10) climb=72.3% tloss=0.0011 falls=13 fps=16415
+iteration=62 progress=17.7% wall_s=33.0 stage=4 succ=0.000 flat_surv=1.000 rob=0.04 reward=8.891 vx=0.223 yaw=0.327 land=(60/15) climb=73.8% tloss=0.0012 falls=11 fps=16873
+checkpoint_health progress=20% iteration=70 vmax=0.65 stage=4 succ=0.000 flat_surv=1.000 rob=0.04 fall_rate=0.0021 tilt_deg=11.28 flat_tilt=0.00 stair_roll=3.33 vx_mae=0.193 vy_mae=0.125 yaw_mae=0.286 healthy=True
+iteration=70 progress=20.0% wall_s=36.0 stage=4 succ=0.000 flat_surv=1.000 rob=0.04 reward=9.272 vx=0.193 yaw=0.286 land=(53/14) climb=74.2% tloss=0.0014 falls=13 fps=16511
+checkpoint=/home/qinshihao/rl01/runs/d1_stairs_v13_rear_prep_025/model_70.pt
+iteration=79 progress=22.6% wall_s=39.4 stage=4 succ=0.000 flat_surv=1.000 rob=0.04 reward=9.045 vx=0.207 yaw=0.294 land=(49/13) climb=76.0% tloss=0.0015 falls=9 fps=16572
+checkpoint_health progress=25% iteration=88 vmax=0.65 stage=4 succ=0.000 flat_surv=1.000 rob=0.04 fall_rate=0.0028 tilt_deg=10.05 flat_tilt=0.00 stair_roll=3.68 vx_mae=0.214 vy_mae=0.126 yaw_mae=0.293 healthy=True
+iteration=88 progress=25.1% wall_s=42.7 stage=4 succ=0.000 flat_surv=1.000 rob=0.04 reward=9.148 vx=0.214 yaw=0.293 land=(35/10) climb=73.4% tloss=0.0012 falls=17 fps=16159
+iteration=97 progress=27.7% wall_s=46.1 stage=4 succ=0.000 flat_surv=1.000 rob=0.04 reward=9.292 vx=0.213 yaw=0.301 land=(47/10) climb=68.5% tloss=0.0011 falls=19 fps=16183
+checkpoint=/home/qinshihao/rl01/runs/d1_stairs_v13_rear_prep_025/model_100.pt
+checkpoint_health progress=30% iteration=105 vmax=0.65 stage=4 succ=0.000 flat_surv=1.000 rob=0.04 fall_rate=0.0023 tilt_deg=11.52 flat_tilt=0.00 stair_roll=3.60 vx_mae=0.234 vy_mae=0.120 yaw_mae=0.316 healthy=True
+iteration=105 progress=30.0% wall_s=49.1 stage=4 succ=0.000 flat_surv=1.000 rob=0.04 reward=8.309 vx=0.234 yaw=0.316 land=(50/16) climb=78.3% tloss=0.0011 falls=14 fps=16375
+checkpoint=/home/qinshihao/rl01/runs/d1_stairs_v13_rear_prep_025/model_105.pt
+iteration=114 progress=32.6% wall_s=52.5 stage=4 succ=0.000 flat_surv=1.000 rob=0.04 reward=8.504 vx=0.220 yaw=0.327 land=(49/8) climb=80.6% tloss=0.0016 falls=13 fps=16478
+checkpoint_health progress=35% iteration=123 vmax=0.65 stage=4 succ=0.000 flat_surv=1.000 rob=0.04 fall_rate=0.0018 tilt_deg=9.03 flat_tilt=0.00 stair_roll=2.95 vx_mae=0.198 vy_mae=0.113 yaw_mae=0.314 healthy=True
+iteration=123 progress=35.1% wall_s=55.8 stage=4 succ=0.000 flat_surv=1.000 rob=0.04 reward=9.813 vx=0.198 yaw=0.314 land=(62/17) climb=69.0% tloss=0.0017 falls=11 fps=16578
+iteration=132 progress=37.7% wall_s=59.2 stage=4 succ=0.000 flat_surv=1.000 rob=0.04 reward=9.432 vx=0.202 yaw=0.304 land=(53/18) climb=69.3% tloss=0.0018 falls=21 fps=16329
+checkpoint_health progress=40% iteration=140 vmax=0.65 stage=4 succ=0.000 flat_surv=1.000 rob=0.04 fall_rate=0.0028 tilt_deg=11.20 flat_tilt=0.00 stair_roll=3.92 vx_mae=0.215 vy_mae=0.136 yaw_mae=0.321 healthy=True
+iteration=140 progress=40.0% wall_s=62.1 stage=4 succ=0.000 flat_surv=1.000 rob=0.04 reward=8.749 vx=0.215 yaw=0.321 land=(50/15) climb=76.5% tloss=0.0017 falls=17 fps=16375
+checkpoint=/home/qinshihao/rl01/runs/d1_stairs_v13_rear_prep_025/model_140.pt
+iteration=149 progress=42.6% wall_s=65.5 stage=4 succ=0.000 flat_surv=1.000 rob=0.04 reward=9.008 vx=0.211 yaw=0.315 land=(41/15) climb=72.6% tloss=0.0018 falls=16 fps=16510
+checkpoint=/home/qinshihao/rl01/runs/d1_stairs_v13_rear_prep_025/model_150.pt
+checkpoint_health progress=45% iteration=158 vmax=0.65 stage=4 succ=0.000 flat_surv=1.000 rob=0.04 fall_rate=0.0034 tilt_deg=9.37 flat_tilt=0.00 stair_roll=3.76 vx_mae=0.220 vy_mae=0.123 yaw_mae=0.294 healthy=True
+iteration=158 progress=45.1% wall_s=68.8 stage=4 succ=0.000 flat_surv=1.000 rob=0.04 reward=9.089 vx=0.220 yaw=0.294 land=(50/10) climb=72.0% tloss=0.0020 falls=21 fps=16260
+iteration=167 progress=47.7% wall_s=72.2 stage=4 succ=0.000 flat_surv=1.000 rob=0.04 reward=9.223 vx=0.212 yaw=0.319 land=(44/15) climb=71.1% tloss=0.0022 falls=19 fps=16323
+checkpoint_health progress=50% iteration=175 vmax=0.65 stage=4 succ=0.000 flat_surv=1.000 rob=0.04 fall_rate=0.0023 tilt_deg=10.75 flat_tilt=0.00 stair_roll=3.97 vx_mae=0.201 vy_mae=0.137 yaw_mae=0.313 healthy=True
+iteration=175 progress=50.0% wall_s=75.2 stage=4 succ=0.000 flat_surv=1.000 rob=0.04 reward=9.064 vx=0.201 yaw=0.313 land=(61/22) climb=74.0% tloss=0.0025 falls=14 fps=16409
+checkpoint=/home/qinshihao/rl01/runs/d1_stairs_v13_rear_prep_025/model_175.pt
+iteration=184 progress=52.6% wall_s=78.5 stage=4 succ=0.000 flat_surv=1.000 rob=0.04 reward=9.121 vx=0.216 yaw=0.330 land=(45/14) climb=70.6% tloss=0.0026 falls=23 fps=16407
+checkpoint_health progress=55% iteration=193 vmax=0.65 stage=4 succ=0.000 flat_surv=1.000 rob=0.04 fall_rate=0.0021 tilt_deg=10.00 flat_tilt=0.00 stair_roll=3.50 vx_mae=0.212 vy_mae=0.127 yaw_mae=0.322 healthy=True
+iteration=193 progress=55.1% wall_s=81.9 stage=4 succ=0.000 flat_surv=1.000 rob=0.04 reward=9.239 vx=0.212 yaw=0.322 land=(48/16) climb=75.7% tloss=0.0030 falls=13 fps=16323
+checkpoint=/home/qinshihao/rl01/runs/d1_stairs_v13_rear_prep_025/model_200.pt
+iteration=202 progress=57.7% wall_s=85.3 stage=4 succ=0.000 flat_surv=1.000 rob=0.04 reward=8.904 vx=0.240 yaw=0.345 land=(43/11) climb=71.0% tloss=0.0036 falls=27 fps=16256
+checkpoint_health progress=60% iteration=210 vmax=0.65 stage=4 succ=0.000 flat_surv=1.000 rob=0.04 fall_rate=0.0021 tilt_deg=11.61 flat_tilt=0.00 stair_roll=4.60 vx_mae=0.235 vy_mae=0.138 yaw_mae=0.309 healthy=True
+iteration=210 progress=60.0% wall_s=88.2 stage=4 succ=0.000 flat_surv=1.000 rob=0.04 reward=8.635 vx=0.235 yaw=0.309 land=(42/7) climb=77.2% tloss=0.0040 falls=13 fps=16314
+checkpoint=/home/qinshihao/rl01/runs/d1_stairs_v13_rear_prep_025/model_210.pt
+iteration=219 progress=62.6% wall_s=91.6 stage=4 succ=0.000 flat_surv=1.000 rob=0.04 reward=8.943 vx=0.228 yaw=0.322 land=(48/25) climb=73.5% tloss=0.0034 falls=12 fps=16735
+checkpoint_health progress=65% iteration=228 vmax=0.65 stage=4 succ=0.000 flat_surv=1.000 rob=0.04 fall_rate=0.0026 tilt_deg=10.18 flat_tilt=0.00 stair_roll=3.78 vx_mae=0.214 vy_mae=0.135 yaw_mae=0.312 healthy=True
+iteration=228 progress=65.1% wall_s=95.0 stage=4 succ=0.000 flat_surv=1.000 rob=0.04 reward=9.158 vx=0.214 yaw=0.312 land=(50/20) climb=73.4% tloss=0.0038 falls=16 fps=16400
+iteration=237 progress=67.7% wall_s=98.3 stage=4 succ=0.000 flat_surv=1.000 rob=0.04 reward=8.769 vx=0.237 yaw=0.299 land=(60/15) climb=77.1% tloss=0.0038 falls=12 fps=16536
+checkpoint_health progress=70% iteration=245 vmax=0.65 stage=4 succ=0.000 flat_surv=1.000 rob=0.04 fall_rate=0.0020 tilt_deg=8.94 flat_tilt=0.00 stair_roll=2.97 vx_mae=0.196 vy_mae=0.116 yaw_mae=0.281 healthy=True
+iteration=245 progress=70.0% wall_s=101.4 stage=4 succ=0.000 flat_surv=1.000 rob=0.04 reward=9.864 vx=0.196 yaw=0.281 land=(57/19) climb=71.3% tloss=0.0039 falls=12 fps=16278
+checkpoint=/home/qinshihao/rl01/runs/d1_stairs_v13_rear_prep_025/model_245.pt
+checkpoint=/home/qinshihao/rl01/runs/d1_stairs_v13_rear_prep_025/model_250.pt
+iteration=254 progress=72.6% wall_s=104.7 stage=4 succ=0.000 flat_surv=1.000 rob=0.04 reward=9.262 vx=0.205 yaw=0.307 land=(48/26) climb=69.9% tloss=0.0040 falls=15 fps=16735
+checkpoint_health progress=75% iteration=263 vmax=0.65 stage=4 succ=0.000 flat_surv=1.000 rob=0.04 fall_rate=0.0029 tilt_deg=10.20 flat_tilt=0.00 stair_roll=3.56 vx_mae=0.219 vy_mae=0.125 yaw_mae=0.312 healthy=True
+iteration=263 progress=75.1% wall_s=108.1 stage=4 succ=0.000 flat_surv=1.000 rob=0.04 reward=9.344 vx=0.219 yaw=0.312 land=(55/20) climb=72.6% tloss=0.0036 falls=18 fps=16117
+iteration=272 progress=77.7% wall_s=111.5 stage=4 succ=0.000 flat_surv=1.000 rob=0.04 reward=8.601 vx=0.231 yaw=0.328 land=(66/24) climb=79.7% tloss=0.0044 falls=11 fps=16560
+checkpoint_health progress=80% iteration=280 vmax=0.65 stage=4 succ=0.000 flat_surv=1.000 rob=0.04 fall_rate=0.0020 tilt_deg=8.61 flat_tilt=0.00 stair_roll=3.54 vx_mae=0.200 vy_mae=0.121 yaw_mae=0.280 healthy=True
+iteration=280 progress=80.0% wall_s=114.4 stage=4 succ=0.000 flat_surv=1.000 rob=0.04 reward=9.873 vx=0.200 yaw=0.280 land=(42/18) climb=68.2% tloss=0.0036 falls=12 fps=16418
+checkpoint=/home/qinshihao/rl01/runs/d1_stairs_v13_rear_prep_025/model_280.pt
+iteration=289 progress=82.6% wall_s=117.8 stage=4 succ=0.000 flat_surv=1.000 rob=0.04 reward=8.999 vx=0.205 yaw=0.307 land=(50/26) climb=73.3% tloss=0.0035 falls=25 fps=16227
+checkpoint_health progress=85% iteration=298 vmax=0.65 stage=4 succ=0.000 flat_surv=1.000 rob=0.04 fall_rate=0.0029 tilt_deg=10.69 flat_tilt=0.00 stair_roll=3.86 vx_mae=0.226 vy_mae=0.139 yaw_mae=0.328 healthy=True
+iteration=298 progress=85.1% wall_s=121.1 stage=4 succ=0.000 flat_surv=1.000 rob=0.04 reward=8.741 vx=0.226 yaw=0.328 land=(38/14) climb=76.3% tloss=0.0043 falls=18 fps=16461
+checkpoint=/home/qinshihao/rl01/runs/d1_stairs_v13_rear_prep_025/model_300.pt
+iteration=307 progress=87.7% wall_s=124.5 stage=4 succ=0.000 flat_surv=1.000 rob=0.04 reward=8.545 vx=0.220 yaw=0.323 land=(42/16) climb=76.5% tloss=0.0042 falls=12 fps=16574
+checkpoint_health progress=90% iteration=315 vmax=0.65 stage=4 succ=0.000 flat_surv=1.000 rob=0.04 fall_rate=0.0023 tilt_deg=9.75 flat_tilt=0.00 stair_roll=3.62 vx_mae=0.197 vy_mae=0.128 yaw_mae=0.285 healthy=True
+iteration=315 progress=90.0% wall_s=127.5 stage=4 succ=0.000 flat_surv=1.000 rob=0.04 reward=8.966 vx=0.197 yaw=0.285 land=(39/19) climb=73.3% tloss=0.0038 falls=14 fps=16379
+checkpoint=/home/qinshihao/rl01/runs/d1_stairs_v13_rear_prep_025/model_315.pt
+iteration=324 progress=92.6% wall_s=130.9 stage=4 succ=0.000 flat_surv=1.000 rob=0.04 reward=9.262 vx=0.211 yaw=0.281 land=(46/18) climb=73.9% tloss=0.0046 falls=14 fps=16293
+checkpoint_health progress=95% iteration=333 vmax=0.65 stage=4 succ=0.000 flat_surv=1.000 rob=0.04 fall_rate=0.0016 tilt_deg=11.32 flat_tilt=0.00 stair_roll=4.39 vx_mae=0.230 vy_mae=0.137 yaw_mae=0.315 healthy=True
+iteration=333 progress=95.1% wall_s=134.2 stage=4 succ=0.000 flat_surv=1.000 rob=0.04 reward=8.646 vx=0.230 yaw=0.315 land=(54/20) climb=79.5% tloss=0.0040 falls=10 fps=16675
+iteration=342 progress=97.7% wall_s=137.6 stage=4 succ=0.000 flat_surv=1.000 rob=0.04 reward=8.573 vx=0.210 yaw=0.308 land=(50/20) climb=77.6% tloss=0.0048 falls=16 fps=16347
+checkpoint_health progress=100% iteration=350 vmax=0.65 stage=4 succ=0.000 flat_surv=1.000 rob=0.04 fall_rate=0.0021 tilt_deg=10.76 flat_tilt=0.00 stair_roll=3.77 vx_mae=0.200 vy_mae=0.132 yaw_mae=0.293 healthy=True
+iteration=350 progress=100.0% wall_s=140.5 stage=4 succ=0.000 flat_surv=1.000 rob=0.04 reward=9.205 vx=0.200 yaw=0.293 land=(55/18) climb=74.0% tloss=0.0039 falls=13 fps=16536
+checkpoint=/home/qinshihao/rl01/runs/d1_stairs_v13_rear_prep_025/model_350.pt
+cuda_peak_allocated_mib=55.2 cuda_peak_reserved_mib=78.0
+stage_complete iteration=350 wall_s=140.5 reason=iterations

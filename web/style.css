@@ -486,7 +486,12 @@ html, body {
   accent-color: var(--accent-blue);
 }
 
-.quick-reset-btn {
+.quick-actions {
+  display: grid;
+  gap: 4px;
+}
+
+.quick-action-btn {
   width: 100%;
   padding: 7px 0;
   font-size: 13px;

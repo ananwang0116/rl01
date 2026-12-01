@@ -65,7 +65,7 @@
           <button id="btnFollow" class="btn btn-xs btn-active">视角跟随</button>
           <button id="btnResetCam" class="btn btn-xs" title="快捷键 R">重置视角</button>
           <button id="btnCollider" class="btn btn-xs">碰撞体</button>
-          <label class="chk"><input type="checkbox" id="chkLabels" checked /> 标签</label>
+          <label class="chk"><input type="checkbox" id="chkLabels" /> 标签</label>
           <label class="chk"><input type="checkbox" id="chkGhost" /> 蓝影</label>
           <label class="chk"><input type="checkbox" id="chkTrail" checked /> 轨迹</label>
         </div>
@@ -125,7 +125,7 @@
         <section id="tab-arena" class="tab-panel active">
           <div class="viewport-wrap">
             <canvas id="glCanvas"></canvas>
-            <div id="labelsLayer" class="labels-layer"></div>
+            <div id="labelsLayer" class="labels-layer" hidden></div>
 
             <div class="vp-hint">左键旋转 · 右键/Shift拖拽平移 · 滚轮缩放 · R 重置视角 · W/S 前后 · A/D 侧移 · Q/E 转向 · 空格停止</div>
 
@@ -200,7 +200,10 @@
                 </div>
                 <input id="speedLimit" type="range" min="0.3" max="2.2" step="0.1" value="1.2" />
               </div>
-              <button id="btnReset" class="btn btn-accent-soft quick-reset-btn" title="将机器人重置回初始站立位置">↺ 复位</button>
+              <div class="quick-actions">
+                <button id="btnPause" class="btn quick-action-btn" type="button" aria-pressed="false" disabled>⏸ 暂停</button>
+                <button id="btnReset" class="btn btn-accent-soft quick-action-btn" title="将机器人重置回初始站立位置">↺ 复位</button>
+              </div>
             </div>
 
             <div class="dock-card dock-tap" data-d1>

@@ -1,0 +1,1 @@
+64400	2727558	env MUJOCO_GL=glfw .venv/bin/python -u tools/eval/d1_max_stairs_loaded_stance.py runs/d1_stairs_v25_knee_progress_025/model_100.pt --drive --policy-batch 12

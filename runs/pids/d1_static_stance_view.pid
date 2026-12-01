@@ -1,0 +1,1 @@
+62711	2669948	env MUJOCO_GL=glfw .venv/bin/python -u tools/eval/d1_max_stairs_static_stance.py --front-plus-ten --view

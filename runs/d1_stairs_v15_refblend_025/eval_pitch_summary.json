@@ -1,0 +1,38 @@
+{
+  "checkpoint": "runs/d1_stairs_v15_refblend_025/model_400.pt",
+  "command_vx_m_s": 0.25,
+  "terrain": {
+    "10cm_5": {
+      "trials": 12,
+      "right_first": 12,
+      "both_on_first": 12,
+      "right_on_second": 12,
+      "fbl_on_second": 12,
+      "rar_on_first": 12,
+      "follow_confirmed": 4,
+      "tripod": 0,
+      "success": 2,
+      "falls": 10,
+      "follow_phase_pitch_median_deg": 7.47,
+      "follow_pitch_reference_abs_error_median_deg": 13.96,
+      "max_reference_step_deg": 0.55,
+      "follow_delay_median_s": 0.12
+    },
+    "15cm_5": {
+      "trials": 12,
+      "right_first": 12,
+      "both_on_first": 12,
+      "right_on_second": 12,
+      "fbl_on_second": 12,
+      "rar_on_first": 12,
+      "follow_confirmed": 3,
+      "tripod": 0,
+      "success": 0,
+      "falls": 8,
+      "follow_phase_pitch_median_deg": 30.43,
+      "follow_pitch_reference_abs_error_median_deg": 7.57,
+      "max_reference_step_deg": 0.55,
+      "follow_delay_median_s": 0.14
+    }
+  }
+}

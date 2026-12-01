@@ -15,6 +15,8 @@ from rl01.d1_03_omni_env import OmniEnv as FlatOmniEnv, build_model as build_fla
 from rl01.d1_04_train_omni import load_policy as load_flat_policy
 from rl01.d1_06_stairs_env import OmniEnv as StairsEnv, build_model as build_stairs_model
 from rl01.d1_07_train_stairs import load_policy as load_stairs_policy
+from rl01.d1_08_stairs_step2_env import Step2Config, Step2StairsEnv
+from rl01.d1_09_train_stairs_repeat import STEP2_TASK, load_step2_policy
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_CHECKPOINT = Path("runs/d1_stairs_v7_05/model_500.pt")
@@ -23,12 +25,16 @@ DIRECTIONS = {"front": (1., 0.), "back": (-1., 0.), "left": (0., 1.), "right": (
 
 def load_preview_policy(path):
     meta = torch.load(path, map_location="cpu", weights_only=True)
+    if meta.get("task") == STEP2_TASK or meta.get("step2_repeat"):
+        return load_step2_policy(path)
     if meta.get("env", {}).get("stairs", False):
         return load_stairs_policy(path)
     return load_flat_policy(path)
 
 
 def preview_env_cls(cfg):
+    if isinstance(cfg, Step2Config):
+        return Step2StairsEnv
     return StairsEnv if getattr(cfg, "stairs", False) else FlatOmniEnv
 
 
@@ -93,6 +99,7 @@ class D1Preview:
                 "wheel_speed_limit": cfg.wheel_speed_limit,
                 "champ_gait": cfg.champ_gait,
                 "stairs_policy": bool(getattr(cfg, "stairs", False)),
+                "stair_fixed_vx": getattr(cfg, "stair_fixed_vx", None),
                 "logs": ["metrics.csv"] if target.with_name("metrics.csv").is_file() else [],
             }
         except Exception as exc:
@@ -122,6 +129,7 @@ class D1Preview:
             "wheel_speed_limit": self.cfg.wheel_speed_limit,
             "champ_gait": self.cfg.champ_gait,
             "stairs_policy": bool(getattr(self.cfg, "stairs", False)),
+            "stair_fixed_vx": getattr(self.cfg, "stair_fixed_vx", None),
         }
 
     def training_metrics(self):
@@ -184,6 +192,7 @@ class D1Session:
         self.payload = np.zeros(4)
         self.started = time.monotonic()
         self.running = True
+        self.paused = False
         self.mode = "rl"
         self.speed_mult = 1.0
         self.reset()
@@ -330,6 +339,8 @@ class D1Session:
                 self.tap_steps = 0
             elif self.mode == "estop":
                 self.set_mode("rl")
+        elif action == "pause" and isinstance(msg.get("paused"), bool):
+            self.paused = msg["paused"]
         elif action == "speed_mult":
             value = float(msg["value"])
             if np.isfinite(value):
@@ -340,7 +351,7 @@ class D1Session:
             if cmd.shape == (3,) and np.isfinite(cmd).all():
                 self.command[:] = np.clip(cmd, self.lower_limits, self.limits)
                 self.hold_deadline = time.monotonic() + 0.35
-        elif action == "tap" and self.mode == "rl" and self.running and self.tap_steps == 0 and self.env.tap_remaining[0] <= 0:
+        elif action == "tap" and self.mode == "rl" and self.running and not self.paused and self.tap_steps == 0 and self.env.tap_remaining[0] <= 0:
             sign = msg.get("direction")
             angle_deg = float(msg.get("angle_deg", 2.0))
             if sign in (-1, 1) and np.isfinite(angle_deg) and 0.5 <= angle_deg <= 45.0:
@@ -353,7 +364,7 @@ class D1Session:
             values = np.asarray([msg.get(k, 0) for k in ("mass", "x", "y", "z")], dtype=float)
             if np.isfinite(values).all():
                 self.payload[:] = np.clip(values, [0, -.4, -.3, -.2], [25, .4, .3, .4])
-        elif action == "push" and self.running:
+        elif action == "push" and self.running and not self.paused:
             if "angle" in msg:
                 angle = float(msg["angle"])
                 if np.isfinite(angle):
@@ -363,7 +374,7 @@ class D1Session:
                 if np.isfinite(magnitude):
                     start = self.env.root_dof
                     self.env.state[0, start:start + 2] += np.clip(magnitude, 0, 5) * np.asarray(DIRECTIONS[msg["dir"]])
-        elif action == "sustain_push" and self.running and msg.get("dir") in DIRECTIONS:
+        elif action == "sustain_push" and self.running and not self.paused and msg.get("dir") in DIRECTIONS:
             force, duration = float(msg["force"]), float(msg["dur"])
             if np.isfinite([force, duration]).all():
                 self.sustain_force[:2] = np.clip(force, 0, 1500) * np.asarray(DIRECTIONS[msg["dir"]])
@@ -380,6 +391,8 @@ class D1Session:
 
     @torch.inference_mode()
     def step(self):
+        if self.paused:
+            return
         if not self.running:
             self.env.command.fill(0)
             return
@@ -464,7 +477,7 @@ class D1Session:
         mujoco.mj_kinematics(self.visual, ghost)
         torque = np.zeros(len(self.actuators)) if self.mode in ("relax", "estop") else data.actuator_force[self.actuators]
         return {
-            "type": "state", "running": self.running, "mode": self.mode,
+            "type": "state", "running": self.running, "paused": self.paused, "mode": self.mode,
             "uptime_h": round((time.monotonic() - self.started) / 3600, 2),
             "t": round(float(data.time), 2), "base_pos": np.round(data.qpos[:3], 4).tolist(),
             "body_poses": np.round(np.column_stack((data.xpos[1:], data.xquat[1:])), 4).tolist(),

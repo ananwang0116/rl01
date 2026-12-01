@@ -187,6 +187,10 @@ def run(args):
             stairs=True,
             flat_frac=args.flat_frac,
             stair_all_stages=args.stair_all_stages,
+            stair_sample_stages=tuple(args.stair_sample_stages or ()),
+            stair_follow_bonus=args.stair_follow_bonus,
+            stair_rear_prep_weight=args.stair_rear_prep_weight,
+            stair_pitch_reward_weight=args.stair_pitch_reward_weight,
             stair_mix_prev=args.stair_mix_prev,
             stair_max_vx=args.stair_max_vx,
             stair_top=args.stair_top,
@@ -196,8 +200,13 @@ def run(args):
             stair_contact_entry=cfg.stair_contact_entry if args.stair_contact_entry is None else args.stair_contact_entry,
             stair_diagonal_entry=cfg.stair_diagonal_entry if args.stair_diagonal_entry is None else args.stair_diagonal_entry,
             stair_tripod_entry=cfg.stair_tripod_entry if args.stair_tripod_entry is None else args.stair_tripod_entry,
+            stair_policy_front_after_first=(cfg.stair_policy_front_after_first if args.stair_policy_front_after_first is None
+                                            else args.stair_policy_front_after_first),
+            stair_policy_rear_after_first=(cfg.stair_policy_rear_after_first if args.stair_policy_rear_after_first is None
+                                           else args.stair_policy_rear_after_first),
             stair_mount_s=args.stair_mount_s if args.stair_mount_s is not None else cfg.stair_mount_s,
             stair_fixed_vx=args.stair_fixed_vx,
+            stair_stop_prob=args.stair_stop_prob,
             episode_s=max(cfg.episode_s, 28.0),
             obs_taps=taps,
             robustness=start_rob,
@@ -220,10 +229,16 @@ def run(args):
             raise ValueError("--flat-teacher must be a flat-ground checkpoint")
         teacher_actor = teacher_actor.to(device).eval()
         teacher_actor.requires_grad_(False)
+    if args.stair_entry_teacher is not None:
+        teacher_actor, teacher_cfg = load_policy(args.stair_entry_teacher)
+        if not teacher_cfg.stairs or obs_dim_for(teacher_cfg) != obs_dim or teacher_cfg.obs_taps != cfg.obs_taps:
+            raise ValueError("--stair-entry-teacher requires matching stair observations")
+        teacher_actor = teacher_actor.to(device).eval().requires_grad_(False)
+    teacher_coef = args.stair_entry_teacher_coef if args.stair_entry_teacher else args.flat_teacher_coef
     sym_pair = (rot180_obs, rot180_action) if (args.rot180_sym > 0 and not cfg.stairs) else None
     ppo = PPO(ac, lr=args.lr, epochs=4, desired_kl=args.desired_kl, entropy_coef=args.entropy_coef,
               mirror=sym_pair, sym_coef=0.0 if cfg.stairs else args.rot180_sym,
-              flat_teacher_coef=args.flat_teacher_coef if teacher_actor is not None else 0.0)
+              flat_teacher_coef=teacher_coef if teacher_actor is not None else 0.0)
     start = 0
     if ckpt:
         if args.resume:
@@ -245,6 +260,7 @@ def run(args):
     config = vars(args) | {"output": str(out), "resume": str(args.resume) if args.resume else None,
                             "init_from": str(args.init_from) if args.init_from else None,
                             "flat_teacher": str(args.flat_teacher) if args.flat_teacher else None,
+                            "stair_entry_teacher": str(args.stair_entry_teacher) if args.stair_entry_teacher else None,
                             "env": asdict(env.cfg), "start_iteration": start, "joint_names": JOINT_NAMES}
     (out / "config.json").write_text(json.dumps(config, indent=2) + "\n")
     stopped = False
@@ -267,6 +283,8 @@ def run(args):
               "lift_mm", "falls", "timeouts", "fps", "kl", "vmax", "robustness",
               "stage", "stair_succ", "flat_surv", "front_land", "rear_land", "climb_pct",
               "teacher_loss", "flat_tilt_deg", "stair_roll_deg",
+              "follow_pair", "follow_pair15", "stair15_samples", "stair15_done", "stair15_success",
+              "rear_prep_steps", "rear_prep_near90", "rear_tripod_events",
               "reward_vx", "reward_vy", "reward_yaw", "reward_lift", "reward_posture", "reward_smooth")
     display_tick = check_tick = save_tick = 0
     curr_win = deque(maxlen=20)
@@ -295,8 +313,16 @@ def run(args):
                     action, logp, value, mean, std = ac.act(obs, critic)
                     if teacher_actor is not None:
                         with torch.no_grad():
-                            storage["teacher_target"][k] = teacher_actor(obs[:, :N_OBS])
-                        storage["teacher_mask"][k] = torch.as_tensor(env.is_flat, device=device, dtype=torch.bool)
+                            if args.stair_entry_teacher is not None:
+                                storage["teacher_target"][k] = teacher_actor(obs)
+                                teacher_terrain = args.stair_entry_teacher_all_heights | (env.env_stage == 2)
+                                mask = (~env.is_flat) & teacher_terrain & (env.landed_level[:, :2] < 1).any(axis=1)
+                                if cfg.stair_policy_front_after_first:
+                                    mask &= env.front_policy_age < 0.0
+                            else:
+                                storage["teacher_target"][k] = teacher_actor(obs[:, :N_OBS])
+                                mask = env.is_flat
+                        storage["teacher_mask"][k] = torch.as_tensor(mask, device=device, dtype=torch.bool)
                     reward, done, info = env.step(action.cpu().numpy())
                     rew = tensor(reward).clone()
                     boot = info.get("bootstrap", info["timeout"])
@@ -319,6 +345,10 @@ def run(args):
                     accum["timeouts"] += int(info["timeout"].sum())
                     accum["front_land"] += int(info["front_land"])
                     accum["rear_land"] += int(info["rear_land"])
+                    for key in ("follow_pair", "follow_pair15", "stair15_samples", "stair15_done", "stair15_success"):
+                        accum[key] += info[key]
+                    for key in ("rear_prep_steps", "rear_prep_near90", "rear_tripod_events"):
+                        accum[key] += info[key]
                     accum["climb_pct"] += float(info["climb_active"].mean() * 100.0)
                     cur_done_sum += int(info["cur_stage_done"])
                     cur_succ_sum += int(info["cur_stage_succ"])
@@ -507,6 +537,14 @@ def main():
     p.add_argument("--stairs", action="store_true", help="Enable D1 Max blind stair climbing curriculum + flat mixed training")
     p.add_argument("--stair-curriculum", action="store_true", help="Auto-advance stair stages (0..7) and robustness")
     p.add_argument("--stair-all-stages", action="store_true", help="Sample across all 8 stair stages with emphasis on 15cm/20-step")
+    p.add_argument("--stair-sample-stages", type=int, nargs="+", choices=range(len(D1_STAIR_STAGES)),
+                   help="Train a fixed mix of stage indices. Repeat an index to increase its share.")
+    p.add_argument("--stair-follow-bonus", type=float, default=0.0,
+                   help="One-off bonus when the left front and right rear land on treads two and one during the follow step")
+    p.add_argument("--stair-rear-prep-weight", type=float, default=0.0,
+                   help="Reward supported left-rear thigh preparation and the subsequent measured tripod overlap")
+    p.add_argument("--stair-pitch-reward-weight", type=float, default=0.0,
+                   help="Weight the gradual torso pitch reference after the first tread")
     p.add_argument("--stair-stage", type=int, choices=range(len(D1_STAIR_STAGES)), help="Start stair curriculum at a fixed stage")
     p.add_argument("--flat-frac", type=float, default=.35, help="Fraction of envs kept on flat ground during stair training")
     p.add_argument("--stair-mix-prev", type=float, default=.30, help="Fraction of stair envs sampling earlier unlocked stages")
@@ -522,11 +560,20 @@ def main():
                    help="Select either leading front leg and use two diagonal steps after the first confirmed landing")
     p.add_argument("--stair-tripod-entry", action=argparse.BooleanOptionalAction, default=None,
                    help="Train a straight, right-first entry with a verified three-leg support before stair three")
+    p.add_argument("--stair-policy-front-after-first", action=argparse.BooleanOptionalAction, default=None,
+                   help="Keep the first mounting trajectory and give the actor direct front-leg control afterwards")
+    p.add_argument("--stair-policy-rear-after-first", action=argparse.BooleanOptionalAction, default=None,
+                   help="Give the actor direct rear-leg control after the first tread, with joint-angle limits")
     p.add_argument("--stair-mount-s", type=float, help="Nominal first-step approach and mounting time")
     p.add_argument("--stair-fixed-vx", type=float, default=None, help="Fixed forward speed command on stairs (m/s)")
+    p.add_argument("--stair-stop-prob", type=float, default=0.0,
+                   help="Probability of sampling zero-velocity stop segments after Step 1 when --stair-fixed-vx is set")
     p.add_argument("--obs-taps", type=int, nargs="+", default=None, help="Frame taps for actor history")
     p.add_argument("--flat-teacher", type=Path, default=None, help="Frozen flat omni checkpoint guiding flat rows")
     p.add_argument("--flat-teacher-coef", type=float, default=.15, help="Flat teacher imitation loss weight")
+    p.add_argument("--stair-entry-teacher", type=Path, help="Keep the original first-step actions on 10 cm training samples")
+    p.add_argument("--stair-entry-teacher-coef", type=float, default=.30)
+    p.add_argument("--stair-entry-teacher-all-heights", action="store_true")
     p.add_argument("--init-std", type=float, help="Optional initial policy std")
     p.add_argument("--entropy-coef", type=float, default=.002, help="PPO entropy coefficient")
     p.add_argument("--desired-kl", type=float, default=0.0, help="Adaptive KL target (0 disables)")
@@ -540,7 +587,12 @@ def main():
     if (min(a.iterations, a.num_envs, a.steps, a.init_vmax, a.vx_max, a.stair_max_vx, a.stair_top, a.stair_top_steps, a.stair_gait_hz) <= 0
             or (a.stair_mount_s is not None and (not np.isfinite(a.stair_mount_s) or a.stair_mount_s <= 0))
             or (a.stair_contact_entry and (not a.stairs or not a.stair_lock_wheels))
+            or (a.stair_sample_stages and (not a.stairs or a.stair_all_stages or a.stair_curriculum))
+            or (a.stair_entry_teacher and (not a.stairs or a.flat_teacher))
+            or not np.isfinite([a.stair_follow_bonus, a.stair_entry_teacher_coef, a.stair_rear_prep_weight, a.stair_pitch_reward_weight]).all()
+            or min(a.stair_follow_bonus, a.stair_entry_teacher_coef, a.stair_rear_prep_weight, a.stair_pitch_reward_weight) < 0
             or (a.stair_fixed_vx is not None and (not np.isfinite(a.stair_fixed_vx) or a.stair_fixed_vx <= 0))
+            or not np.isfinite(a.stair_stop_prob) or not 0.0 <= a.stair_stop_prob <= 1.0
             or (a.max_reverse is not None and a.max_reverse <= 0)
             or a.vx_max < a.init_vmax or not 0 <= a.robustness <= 1 or not 0 <= a.robustness_init <= 1
             or not 0 <= a.flat_frac < 1 or not 0 <= a.stair_mix_prev <= 1
